@@ -1,0 +1,5 @@
+{
+  "name": "UMBRA",
+  "description": "An architectural sun-and-shadow puzzle-action game where rotating the sun casts live shadow bridges, freezes solar sentinels in shade, and redirects mirror beams.",
+  "requestFramePermissions": []
+}

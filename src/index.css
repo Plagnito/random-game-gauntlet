@@ -1,0 +1,63 @@
+@import "tailwindcss";
+
+:root {
+  --font-display: 'Cinzel', Georgia, serif;
+  --font-sans: 'Plus Jakarta Sans', system-ui, -apple-system, sans-serif;
+  --font-mono: 'IBM Plex Mono', ui-monospace, SFMono-Regular, monospace;
+
+  --surface-obsidian: #16202b;
+  --surface-slate: #1d2a38;
+  --surface-stone: #e6dac2;
+  --surface-stone-edge: #c7b493;
+  --accent-brass: #c89a47;
+  --accent-verdigris: #2b9d94;
+  --accent-solar: #d9623b;
+  --ink-light: #f2ece0;
+  --ink-muted: #9eb0c2;
+}
+
+html,
+body,
+#root {
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  padding: 0;
+  overflow: hidden;
+  font-family: var(--font-sans);
+  background-color: var(--surface-obsidian);
+  color: var(--ink-light);
+  touch-action: none;
+}
+
+.font-display {
+  font-family: var(--font-display);
+}
+
+.font-mono-tabular {
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+}
+
+@keyframes umbra-fade-up {
+  from {
+    opacity: 0;
+    transform: translateY(10px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.animate-umbra-in {
+  animation: umbra-fade-up 240ms cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .animate-umbra-in {
+    animation: none;
+    opacity: 1;
+    transform: none;
+  }
+}
