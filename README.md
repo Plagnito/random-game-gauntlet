@@ -1,57 +1,52 @@
-# UMBRA
+# UMBRA — 3D Solar Observatory & Infinite Architect
 
-An original architectural sun-and-shadow puzzle-action game built for the Random Game Gauntlet.
+A standalone, **true 3D (Three.js / WebGL)** sun-and-shadow puzzle-action game where rotating the sun sculpts shadow bridges across stone courtyards, freezes solar sentinels in shade, energizes Sun/Shade pressure plates to retract brass gates, and darkens or redirects mirror beams.
 
-## Premise
+Zero backend, zero network calls, zero persistent storage (`localStorage`/`IndexedDB`/`cookies`) — 100% standalone in-memory execution.
 
-Cross sun-drenched limestone observatories inside the shelter of moving shadows. Turn a giant antique brass sundial to swing every cast shadow across open plazas, **freeze solar-powered sentinels solid in the shade**, **push movable bronze plinths** to forge custom shadow corridors, and **shade brass mirrors** to extinguish concentrated sunbeams.
+## Features
+
+- **True 3D Observatory (Three.js)**:
+  - Procedural travertine, fluted limestone, and brushed brass PBR textures with `RoomEnvironment` metallic reflections and dynamic daylight tinting.
+  - Analytical ground-shadow decals clipped to the courtyard slab so visual shadows agree 1:1 with gameplay hitboxes on both hardware GPUs and software WebGL.
+  - Diegetic 3D feedback: travelling conduit pulses on active plates, floating beacons above rotatable mirrors, dash afterimage ghosts, plinth sliding dust puffs, subtle volumetric sunbeam shafts, and automatic tall-pillar occlusion fade in 3D Oblique view.
+  - Toggleable camera perspective: **3D Oblique** diorama view and **Top-Down** tactical view (`V` / `C`), plus right-drag subtle yaw orbit (double-click or HUD button to re-center).
+- **9 Handcrafted Courtyards** (Stages I–VI preserved + Stages VII, VIII & IX):
+  - **Sun & Shade Pressure Plates** wired via inlaid floor conduits to **retractable brass gate barriers**, including dual-condition gates requiring both plates simultaneously.
+  - **Chained Mirror Relays & Rotatable Brass Mirrors** (press `F` near a mirror, click rotatable 3D mirrors directly, or remote `Enter` for P2 in Coop).
+  - **Variable-height architecture** (tall obelisks vs. low parapet walls), movable bronze plinths, solar sentinels, **Undo Last Turn/Move** (`Backspace` / `U` / HUD button), and **Sun Turn Budget** on Stages VIII–IX & Obsidian procedural courts.
+- **2-Player Local Mode** (same device, zero network):
+  - **2P Coop**: P1 explores (`ZQSD`/`WASD`, `Space` dash, `F` mirror) while P2 steers the sun (`←`/`→`, `J`/`L`, drag 3D sundial ring, scroll wheel) and flips rotatable mirrors remotely (`Enter` or direct click).
+  - **2P Duel**: P1 escapes with chimes through the Eclipse Gate and can activate **Shade Cloak** (`Shift` / `F` away from mirrors) to shield against sunlight and Solar Flares; P2 hunts with the sun and **Solar Flare** (`Enter`/`U`, `1.8×` heat intensity). Selectable **Best-of-3 / Best-of-5** match format tracked in memory.
+  - **Web Gamepad API** support (pad 0 → P1, pad 1 → P2).
+- **Infinite Architect (Procedural Mode)**:
+  - Deterministic PRNG seeding (`Dusk`, `Eclipse`, `Obsidian`) including the **`equinox_vault`** plate/barrier archetype and deterministic **Daily Seed** (`DAY-YYMMDD-XXXX`).
+  - Real A* state-space solver and independent replay verifier covering shadows, mirrors, sentinels, movable plinths, plates, and retractable barriers.
+  - Optional step-by-step **Witness Ghost** preview in Pause / bottom dock.
+- **Procedural Web Audio**: Clockwork dial ticks, metallic chimes, mirror pivot tones, barrier toggles, Solar Flare burst, and thermal warning cues.
 
 ## Controls
 
-| Action | Input |
-|---|---|
-| Move | `WASD` or `Arrow Keys` (touch directional pad on mobile) |
-| Rotate Sun | `Q` / `E`, `Z` / `X`, mouse wheel, on-screen dial buttons, or **drag the brass Sun emblem** |
-| Dash | `Space` or `Shift` (faster cooldown while shaded; dampens solar heat mid-dash) |
-| Restart Stage | `R` |
-| Pause / Settings | `Esc` or `P` |
-| Mute Audio | `M` |
+### Solo (`Standard`, `Solar Tide`, `Infinite Architect`)
+- **Move**: `ZQSD` / `WASD` / `Arrow Keys` (or Gamepad 0 stick)
+- **Dash**: `Space` or `Shift` (or Gamepad `A`)
+- **Rotate Sun**: `Q` / `E`, `Z` / `X`, drag the 3D brass sundial ring, or mouse wheel
+- **Rotate Mirror**: `F` near a mirror, or click a rotatable 3D mirror directly
+- **Undo Last Turn / Move**: `Backspace` / `U` or HUD Undo button
+- **Camera**: `V` / `C` (3D / Top-Down), right-drag to orbit yaw, double-click to re-center
+- **Restart / Pause / Mute**: `R` / `Esc` or `P` / `M`
 
-## What Is Included
+### 2-Player Local (`2P Coop` / `2P Duel`)
+- **Player 1 (Runner)**: `ZQSD` / `WASD` to move, `Space` to dash, `F` to rotate a nearby mirror, `Shift` for **Shade Cloak** (Duel) — Gamepad 0 supported
+- **Player 2 (Sun Keeper)**: `←` / `→` or `J` / `L` (or drag 3D sundial ring / scroll wheel) to rotate the sun; `Enter` / `U` (or direct click in Coop) to rotate a mirror (**Coop**) or trigger **Solar Flare** (**Duel**) — Gamepad 1 supported
 
-- **Exact Parallel-Ray Shadow Engine**: Unified offscreen shadow compositing (no double-darkening overlaps) paired with exact analytical ray-to-sun hit detection so visuals and gameplay match 1:1.
-- **6 Handcrafted Courtyards**:
-  1. *First Meridian* — Learn shadow cover, dashing, and sundial control.
-  2. *The Long Shadow* — Swing cast shadows to bridge open stone plazas.
-  3. *Frozen Watch* — Shade patrolling Helios Sentinels to halt them solid.
-  4. *The Sliding Plinth* — Push movable bronze blocks to sculpt custom shadows.
-  5. *Mirror Court* — Extinguish reflected solar beams by shading collectors or blocking rays.
-  6. *The Grand Orrery* — Full synthesis finale combining all mechanics.
-- **Two Modes**: *Standard* (rotate freely) and *Solar Tide* (sun drifts continuously clockwise).
-- **Mastery & Persistence**: Tracks best times, earned crowns (Cleared, Star Motes, Under Par), sun rotations, and audio/motion preferences in `localStorage`.
-- **Procedural Audio**: Web Audio synthesizer for dial ratchets, pentatonic chimes, stone footsteps, dash bursts, sentinel freeze/wake cues, and bronze door chords.
-
-## Requirements & Running Locally
-
-- Node.js 20+ (verified on Node.js 22)
-- npm
+## Development & Verification
 
 ```bash
 npm install
-npm run dev
+npm run dev              # Launches Vite dev server on port 3000
+npm run lint             # TypeScript strict type check (tsc --noEmit)
+npm run build            # Production Vite bundle
+npm run test:geometry    # Analytical shadow, mirror relay, plate/barrier & 9-stage checks
+npm run test:architect   # Determinism, daily seed, solver, plate/barrier & 600-seed stress benchmark
 ```
-
-Open the local URL printed by Vite (default port `3000`).
-
-### Verification Commands
-
-```bash
-npm run lint           # TypeScript strict check
-npm run test:geometry  # Shadow math, mirror raycasting, and all 6 level validations
-npm run build          # Production Vite build
-```
-
-## Notes
-
-- Built with React 19, TypeScript, Tailwind CSS v4, Lucide icons, and native HTML5 Canvas + Web Audio API.
-- Zero external backend, API keys, or remote assets required.

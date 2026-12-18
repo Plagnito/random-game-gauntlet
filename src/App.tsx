@@ -1,16 +1,30 @@
 import { useEffect, useRef, useState } from 'react';
 import {
+  Calendar,
+  Camera,
+  Check,
+  ChevronDown,
   ChevronLeft,
   ChevronRight,
+  ChevronUp,
+  Compass,
+  Copy,
+  Flame,
   Lock,
   Pause,
   Play,
+  RefreshCw,
   RotateCcw,
+  Shield,
+  Sparkles,
   Star,
+  Undo2,
+  Users,
   Volume2,
   VolumeX,
   X,
 } from 'lucide-react';
+import { DifficultyFamily, getDailySeed } from './game/architect';
 import { UmbraEngine } from './game/engine';
 import { LEVELS } from './game/levels';
 import { getStageRecord, totalStarsEarned } from './game/storage';
@@ -21,10 +35,15 @@ function formatTime(sec: number): string {
 }
 
 export default function App() {
-  const canvasRef = useRef<HTMLCanvasElement | null>(null);
+  const mountRef = useRef<HTMLDivElement | null>(null);
   const engineRef = useRef<UmbraEngine | null>(null);
   const [hud, setHud] = useState<HudSnapshot | null>(null);
   const [showStages, setShowStages] = useState(false);
+  const [showArchitect, setShowArchitect] = useState(false);
+  const [showControls, setShowControls] = useState(true);
+  const [architectDiff, setArchitectDiff] = useState<DifficultyFamily>('DUSK');
+  const [seedInput, setSeedInput] = useState('');
+  const [copiedSeed, setCopiedSeed] = useState(false);
   const [unlockAllPreview, setUnlockAllPreview] = useState(false);
   const [isTouch, setIsTouch] = useState(false);
 
@@ -38,9 +57,9 @@ export default function App() {
   }, []);
 
   useEffect(() => {
-    const canvas = canvasRef.current;
-    if (!canvas) return;
-    const engine = new UmbraEngine(canvas, (snap) => {
+    const mountEl = mountRef.current;
+    if (!mountEl) return;
+    const engine = new UmbraEngine(mountEl, (snap) => {
       setHud(snap);
     });
     engineRef.current = engine;
@@ -50,9 +69,38 @@ export default function App() {
     };
   }, []);
 
-  const handleStart = (stageId?: number) => {
+  const handleStart = (stageId?: number, modeOverride?: GameMode) => {
     setShowStages(false);
-    engineRef.current?.startGame(stageId);
+    setShowArchitect(false);
+    engineRef.current?.startGame(stageId, modeOverride);
+  };
+
+  const handleLaunchArchitect = (diff: DifficultyFamily, customSeed?: string) => {
+    const ok = engineRef.current?.startArchitect(diff, customSeed);
+    if (ok) {
+      setShowArchitect(false);
+      setShowStages(false);
+    }
+  };
+
+  const handleLaunchDaily = (diff: DifficultyFamily) => {
+    const ok = engineRef.current?.startDailyArchitect(diff);
+    if (ok) {
+      setShowArchitect(false);
+      setShowStages(false);
+    }
+  };
+
+  const dailySeed = getDailySeed();
+
+  const handleCopySeed = (seed: string) => {
+    try {
+      void navigator.clipboard?.writeText(seed);
+      setCopiedSeed(true);
+      window.setTimeout(() => setCopiedSeed(false), 1600);
+    } catch {
+      // Clipboard may be unavailable inside sandboxed frames
+    }
   };
 
   const handleMode = (mode: GameMode) => {
@@ -63,17 +111,20 @@ export default function App() {
   const maxStars = LEVELS.length * 3;
   const isPlaying = hud?.phase === 'PLAYING';
   const isTitle = hud?.phase === 'TITLE';
+  const isArchitect = hud?.mode === 'ARCHITECT' && Boolean(hud.architect);
+  const isTwoPlayer = hud?.mode === 'COOP_2P' || hud?.mode === 'VERSUS_2P';
+  const isVersus = hud?.mode === 'VERSUS_2P';
 
   return (
-    <div className="relative h-full w-full overflow-hidden bg-[#101821] text-[#F2ECE0]">
-      {/* Full-viewport live game canvas */}
-      <canvas ref={canvasRef} className="block h-full w-full" aria-label="UMBRA game courtyard" />
+    <div className="relative h-full w-full overflow-hidden bg-[#162230] text-[#F2ECE0]">
+      {/* Isolated full-viewport Three.js WebGL mount container */}
+      <div ref={mountRef} className="h-full w-full" aria-label="UMBRA 3D observatory courtyard" />
 
-      {/* Active Play Top HUD Bar — single line, unboxed metadata, minimal footprint */}
+      {/* Active Play Top HUD Bar — solid translucent slate (zero backdrop-filter over WebGL) */}
       {hud && !isTitle && (
-        <header className="pointer-events-none absolute inset-x-0 top-0 z-20 flex h-14 items-center justify-between gap-4 border-b border-[#C89A47]/20 bg-[#141E2A]/82 px-4 backdrop-blur-sm sm:px-6">
+        <header className="pointer-events-none absolute inset-x-0 top-0 z-20 flex h-14 items-center justify-between gap-3 border-b border-[#C89A47]/25 bg-[#121C27]/92 px-4 sm:px-6">
           {/* Left: Wordmark & Stage */}
-          <div className="pointer-events-auto flex min-w-0 items-center gap-3">
+          <div className="pointer-events-auto flex min-w-0 items-center gap-2.5">
             <button
               type="button"
               onClick={() => {
@@ -84,24 +135,40 @@ export default function App() {
             >
               UMBRA
             </button>
-            <span className="text-[#9EB0C2]/45" aria-hidden="true">
-              /
-            </span>
+            <span className="text-[#9EB0C2]/45" aria-hidden="true">/</span>
             <span className="truncate text-sm font-medium text-[#D8E2EC]">
-              {hud.stageRoman}. {hud.stageTitle}
+              {isArchitect && hud.architect
+                ? `${hud.architect.difficulty} · ${hud.architect.archetype}`
+                : `${hud.stageRoman}. ${hud.stageTitle}`}
             </span>
-            <span className="font-mono-tabular shrink-0 text-xs font-medium text-[#75EBE0] md:hidden">
-              {hud.chimesCollected}/{hud.chimesTotal}
-            </span>
+            {isArchitect && hud.architect && (
+              <button
+                type="button"
+                onClick={() => handleCopySeed(hud.architect!.seed)}
+                title="Copy seed"
+                className="font-mono-tabular hidden shrink-0 items-center gap-1 whitespace-nowrap rounded px-1.5 py-0.5 text-[11px] text-[#E7B962] transition-colors hover:bg-white/10 lg:inline-flex"
+              >
+                {hud.architect.seed}
+                {copiedSeed ? <Check className="h-3 w-3 text-[#75EBE0]" /> : <Copy className="h-3 w-3 opacity-70" />}
+              </button>
+            )}
             {hud.mode === 'SOLAR_TIDE' && (
-              <>
-                <span className="hidden text-[#9EB0C2]/45 sm:inline" aria-hidden="true">
-                  ·
-                </span>
-                <span className="hidden shrink-0 whitespace-nowrap text-xs font-medium text-[#F08E6B] sm:inline">
-                  Solar Tide
-                </span>
-              </>
+              <span className="hidden shrink-0 whitespace-nowrap text-xs font-medium text-[#F08E6B] sm:inline">
+                Solar Tide
+              </span>
+            )}
+            {hud.mode === 'COOP_2P' && (
+              <span className="hidden shrink-0 whitespace-nowrap text-xs font-medium text-[#75EBE0] sm:inline">
+                2P Coop
+              </span>
+            )}
+            {hud.mode === 'VERSUS_2P' && hud.versus && (
+              <span className="font-mono-tabular hidden shrink-0 items-center gap-1.5 whitespace-nowrap text-xs font-semibold sm:inline-flex">
+                <span className="text-[#75EBE0]">P1 {hud.versus.p1Wins}</span>
+                <span className="text-[#6F8499]">—</span>
+                <span className="text-[#FF9C6B]">P2 {hud.versus.p2Wins}</span>
+                <span className="text-[11px] font-normal text-[#8DA2B5]">Bo{hud.versus.bestOf}</span>
+              </span>
             )}
           </div>
 
@@ -113,27 +180,40 @@ export default function App() {
                 {hud.chimesCollected}/{hud.chimesTotal}
               </strong>
             </span>
-            <span className="text-[#9EB0C2]/40" aria-hidden="true">
-              ·
-            </span>
-            <span className="whitespace-nowrap">
-              Motes{' '}
-              <strong className="font-mono-tabular font-semibold text-[#F2C15A]">
-                {hud.starsCollected}/{hud.starsTotal}
-              </strong>
-            </span>
-            <span className="text-[#9EB0C2]/40" aria-hidden="true">
-              ·
-            </span>
+            {hud.platesTotal > 0 && (
+              <>
+                <span className="text-[#9EB0C2]/40" aria-hidden="true">·</span>
+                <span className="whitespace-nowrap">
+                  Plates{' '}
+                  <strong className="font-mono-tabular font-semibold text-[#F2C15A]">
+                    {hud.platesActive}/{hud.platesTotal}
+                  </strong>
+                </span>
+              </>
+            )}
+            {hud.sunTurnBudget !== null && hud.sunTurnsRemaining !== null && (
+              <>
+                <span className="text-[#9EB0C2]/40" aria-hidden="true">·</span>
+                <span className="whitespace-nowrap">
+                  Turns{' '}
+                  <strong
+                    className={`font-mono-tabular font-semibold ${
+                      hud.sunTurnsRemaining <= 3 ? 'text-[#FF8A65]' : 'text-[#E7B962]'
+                    }`}
+                  >
+                    {hud.sunTurnsRemaining}/{hud.sunTurnBudget}
+                  </strong>
+                </span>
+              </>
+            )}
+            <span className="text-[#9EB0C2]/40" aria-hidden="true">·</span>
             <span className="whitespace-nowrap">
               <strong className="font-mono-tabular font-semibold text-[#F2ECE0]">
                 {formatTime(hud.elapsedTime)}
               </strong>{' '}
-              <span className="text-[#8DA2B5]">/ {hud.parTime}s par</span>
+              <span className="text-[#8DA2B5]">/ {hud.parTime}s</span>
             </span>
-            <span className="text-[#9EB0C2]/40" aria-hidden="true">
-              ·
-            </span>
+            <span className="text-[#9EB0C2]/40" aria-hidden="true">·</span>
             <span
               className={`whitespace-nowrap font-medium ${
                 hud.inMirrorBeam
@@ -149,12 +229,45 @@ export default function App() {
 
           {/* Right: Crisp functional controls */}
           <div className="pointer-events-auto flex shrink-0 items-center gap-1.5">
+            {Math.abs(hud.cameraYawDeg) > 3 && (
+              <button
+                type="button"
+                onClick={() => engineRef.current?.resetCameraYaw()}
+                title="Re-center camera orbit (double-click)"
+                className="flex h-9 items-center gap-1 whitespace-nowrap rounded-md px-2 text-[11px] font-medium text-[#E7B962] transition-colors hover:bg-white/10"
+              >
+                {hud.cameraYawDeg}°
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={() => engineRef.current?.toggleCameraMode()}
+              title="Toggle 3D / Top-Down camera (V)"
+              className="flex h-9 items-center gap-1.5 whitespace-nowrap rounded-md px-2.5 text-xs font-medium text-[#E5DAC5] transition-colors hover:bg-white/10 focus-visible:outline-2 focus-visible:outline-[#2B9D94]"
+            >
+              <Camera className="h-3.5 w-3.5 text-[#E7B962]" />
+              <span className="hidden sm:inline">{hud.cameraMode === 'OBLIQUE' ? '3D' : 'Top'}</span>
+            </button>
+            <button
+              type="button"
+              disabled={!hud.canUndo}
+              onClick={() => engineRef.current?.undo()}
+              aria-label="Undo last move or turn"
+              title="Undo (Backspace / U)"
+              className={`flex h-9 w-9 items-center justify-center rounded-md transition-colors ${
+                hud.canUndo
+                  ? 'text-[#C7D4E0] hover:bg-white/10 hover:text-[#F2ECE0]'
+                  : 'cursor-not-allowed text-[#4F6377]'
+              }`}
+            >
+              <Undo2 className="h-4 w-4" />
+            </button>
             <button
               type="button"
               onClick={() => engineRef.current?.setMuted(!hud.save.muted)}
               aria-label={hud.save.muted ? 'Unmute audio' : 'Mute audio'}
               title={hud.save.muted ? 'Unmute (M)' : 'Mute (M)'}
-              className="flex h-9 w-9 items-center justify-center rounded-md text-[#C7D4E0] transition-colors hover:bg-white/10 hover:text-[#F2ECE0] focus-visible:outline-2 focus-visible:outline-[#2B9D94]"
+              className="flex h-9 w-9 items-center justify-center rounded-md text-[#C7D4E0] transition-colors hover:bg-white/10 hover:text-[#F2ECE0]"
             >
               {hud.save.muted ? <VolumeX className="h-4 w-4" /> : <Volume2 className="h-4 w-4" />}
             </button>
@@ -166,23 +279,33 @@ export default function App() {
               }}
               aria-label="Restart stage"
               title="Restart (R)"
-              className="flex h-9 w-9 items-center justify-center rounded-md text-[#C7D4E0] transition-colors hover:bg-white/10 hover:text-[#F2ECE0] focus-visible:outline-2 focus-visible:outline-[#2B9D94]"
+              className="flex h-9 w-9 items-center justify-center rounded-md text-[#C7D4E0] transition-colors hover:bg-white/10 hover:text-[#F2ECE0]"
             >
               <RotateCcw className="h-4 w-4" />
             </button>
-            <button
-              type="button"
-              onClick={() => setShowStages((v) => !v)}
-              className="h-9 shrink-0 whitespace-nowrap rounded-md px-3 text-xs font-medium text-[#C7D4E0] transition-colors hover:bg-white/10 hover:text-[#F2ECE0] focus-visible:outline-2 focus-visible:outline-[#2B9D94]"
-            >
-              Stages
-            </button>
+            {isArchitect ? (
+              <button
+                type="button"
+                onClick={() => handleLaunchArchitect(hud.architect!.difficulty)}
+                className="h-9 shrink-0 whitespace-nowrap rounded-md px-3 text-xs font-medium text-[#E7B962] transition-colors hover:bg-white/10 hover:text-[#F6D693]"
+              >
+                New
+              </button>
+            ) : (
+              <button
+                type="button"
+                onClick={() => setShowStages((v) => !v)}
+                className="h-9 shrink-0 whitespace-nowrap rounded-md px-3 text-xs font-medium text-[#C7D4E0] transition-colors hover:bg-white/10 hover:text-[#F2ECE0]"
+              >
+                Stages
+              </button>
+            )}
             <button
               type="button"
               onClick={() => engineRef.current?.togglePause()}
               aria-label={hud.phase === 'PAUSED' ? 'Resume game' : 'Pause game'}
               title="Pause (Esc)"
-              className="flex h-9 w-9 items-center justify-center rounded-md border border-[#C89A47]/30 bg-white/5 text-[#F2ECE0] transition-colors hover:bg-white/12 focus-visible:outline-2 focus-visible:outline-[#2B9D94]"
+              className="flex h-9 w-9 items-center justify-center rounded-md border border-[#C89A47]/35 bg-[#1B2836] text-[#F2ECE0] transition-colors hover:bg-[#243446]"
             >
               {hud.phase === 'PAUSED' ? <Play className="h-4 w-4" /> : <Pause className="h-4 w-4" />}
             </button>
@@ -190,51 +313,176 @@ export default function App() {
         </header>
       )}
 
-      {/* Subtle Bottom Gameplay Control Bar */}
+      {/* Compact Collapsible Bottom Control Dock (never blocks side sightlines) */}
       {hud && isPlaying && !isTouch && (
-        <div className="pointer-events-none absolute inset-x-0 bottom-0 z-10 flex items-center justify-between gap-4 px-5 pb-3 pt-2 text-xs text-[#AFC0D0]">
-          {/* Accessible Sun Dial Step Buttons */}
-          <div className="pointer-events-auto flex items-center gap-1 rounded-md border border-[#C89A47]/25 bg-[#141E2A]/82 px-1 py-1 backdrop-blur-sm">
-            <button
-              type="button"
-              onClick={() => engineRef.current?.nudgeSun(-Math.PI / 12)}
-              aria-label="Rotate sun counter-clockwise"
-              className="flex h-7 items-center gap-1 whitespace-nowrap rounded px-2 text-xs font-medium text-[#E5DAC5] transition-colors hover:bg-white/10 focus-visible:outline-2 focus-visible:outline-[#2B9D94]"
-            >
-              <ChevronLeft className="h-3.5 w-3.5" />
-              Q
-            </button>
-            <span className="font-mono-tabular min-w-[46px] text-center text-[11px] font-medium text-[#E7B962]">
-              {hud.sunAngleDeg}°
-            </span>
-            <button
-              type="button"
-              onClick={() => engineRef.current?.nudgeSun(Math.PI / 12)}
-              aria-label="Rotate sun clockwise"
-              className="flex h-7 items-center gap-1 whitespace-nowrap rounded px-2 text-xs font-medium text-[#E5DAC5] transition-colors hover:bg-white/10 focus-visible:outline-2 focus-visible:outline-[#2B9D94]"
-            >
-              E
-              <ChevronRight className="h-3.5 w-3.5" />
-            </button>
-          </div>
+        <div className="pointer-events-none absolute inset-x-0 bottom-0 z-10 flex flex-col items-center pb-2.5">
+          {showControls ? (
+            <div className="pointer-events-auto flex flex-wrap items-center justify-center gap-3 rounded-lg border border-[#C89A47]/28 bg-[#121C27]/92 px-3 py-1.5 text-xs text-[#C7D4E0]">
+              {/* Sun Dial Step Controls */}
+              <div className="flex items-center gap-1 pr-2 border-r border-white/10">
+                <button
+                  type="button"
+                  onClick={() => engineRef.current?.nudgeSun(-Math.PI / 12)}
+                  aria-label="Rotate sun counter-clockwise"
+                  className="flex h-7 items-center gap-0.5 rounded px-2 text-xs font-medium text-[#E5DAC5] hover:bg-white/10"
+                >
+                  <ChevronLeft className="h-3.5 w-3.5" />
+                  {isTwoPlayer ? '←' : 'Q'}
+                </button>
+                <span className="font-mono-tabular min-w-[44px] text-center text-[11px] font-medium text-[#E7B962]">
+                  {hud.sunAngleDeg}°
+                </span>
+                <button
+                  type="button"
+                  onClick={() => engineRef.current?.nudgeSun(Math.PI / 12)}
+                  aria-label="Rotate sun clockwise"
+                  className="flex h-7 items-center gap-0.5 rounded px-2 text-xs font-medium text-[#E5DAC5] hover:bg-white/10"
+                >
+                  {isTwoPlayer ? '→' : 'E'}
+                  <ChevronRight className="h-3.5 w-3.5" />
+                </button>
+              </div>
 
-          {/* Compact unboxed controls line */}
-          <div className="hidden items-center gap-2.5 text-[11px] text-[#9FB2C4] sm:flex">
-            <span>WASD Move</span>
-            <span aria-hidden="true">·</span>
-            <span>Drag Dial / Q E Sun</span>
-            <span aria-hidden="true">·</span>
-            <span>Space Dash</span>
-            <span aria-hidden="true">·</span>
-            <span>R Reset</span>
-          </div>
+              {/* Rotate Mirror Action */}
+              {hud.hasRotatableMirrors && (
+                <button
+                  type="button"
+                  onClick={() => engineRef.current?.triggerRotateMirror()}
+                  className={`flex h-7 items-center gap-1.5 rounded px-2.5 text-[11px] font-medium transition-colors ${
+                    hud.nearRotatableMirror
+                      ? 'bg-[#2B9D94] text-[#F4FFFD]'
+                      : 'bg-white/8 text-[#AFC0D0] hover:bg-white/14'
+                  }`}
+                >
+                  <RefreshCw className="h-3 w-3" />
+                  Rotate Mirror (F)
+                </button>
+              )}
+
+              {/* Infinite Architect step-by-step Witness Ghost preview */}
+              {isArchitect && hud.architect?.showHintPath && hud.witnessGhostTotal > 0 && (
+                <div className="flex items-center gap-1 border-r border-white/10 pr-2">
+                  <button
+                    type="button"
+                    onClick={() => engineRef.current?.stepWitnessGhost(-1)}
+                    aria-label="Previous witness step"
+                    className="flex h-7 w-7 items-center justify-center rounded text-[#75EBE0] hover:bg-white/10"
+                  >
+                    <ChevronLeft className="h-3.5 w-3.5" />
+                  </button>
+                  <span className="font-mono-tabular min-w-[54px] text-center text-[11px] text-[#75EBE0]">
+                    Ghost {Math.max(0, hud.witnessGhostStep)}/{hud.witnessGhostTotal}
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => engineRef.current?.stepWitnessGhost(1)}
+                    aria-label="Next witness step"
+                    className="flex h-7 w-7 items-center justify-center rounded text-[#75EBE0] hover:bg-white/10"
+                  >
+                    <ChevronRight className="h-3.5 w-3.5" />
+                  </button>
+                </div>
+              )}
+
+              {/* 2P Duel P1 Shade Cloak & P2 Solar Flare Actions */}
+              {isVersus && hud.versus && (
+                <div className="flex items-center gap-1.5">
+                  <button
+                    type="button"
+                    disabled={hud.versus.cloakCooldown > 0 || hud.versus.cloakActive}
+                    onClick={() => engineRef.current?.triggerShadeCloak()}
+                    className={`flex h-7 items-center gap-1.5 rounded px-2.5 text-[11px] font-semibold transition-colors ${
+                      hud.versus.cloakActive
+                        ? 'bg-[#2B9D94] text-white'
+                        : hud.versus.cloakCooldown > 0
+                          ? 'cursor-not-allowed bg-white/8 text-[#8DA2B5]'
+                          : 'bg-[#1D5E5B] text-[#E6FFFC] hover:bg-[#2B9D94]'
+                    }`}
+                  >
+                    <Shield className="h-3.5 w-3.5" />
+                    {hud.versus.cloakActive
+                      ? `Cloak ${hud.versus.cloakTimer.toFixed(1)}s`
+                      : hud.versus.cloakCooldown > 0
+                        ? `Cloak ${hud.versus.cloakCooldown.toFixed(1)}s`
+                        : 'Cloak (Shift)'}
+                  </button>
+                  <button
+                    type="button"
+                    disabled={hud.versus.flareCooldown > 0 || hud.versus.flareActive}
+                    onClick={() => engineRef.current?.triggerSolarFlare()}
+                    className={`flex h-7 items-center gap-1.5 rounded px-2.5 text-[11px] font-semibold transition-colors ${
+                      hud.versus.flareActive
+                        ? 'bg-[#FF6B35] text-white'
+                        : hud.versus.flareCooldown > 0
+                          ? 'cursor-not-allowed bg-white/8 text-[#8DA2B5]'
+                          : 'bg-[#D9623B] text-[#FFF6EC] hover:bg-[#EA744B]'
+                    }`}
+                  >
+                    <Flame className="h-3.5 w-3.5" />
+                    {hud.versus.flareActive
+                      ? `Flare ${hud.versus.flareTimer.toFixed(1)}s`
+                      : hud.versus.flareCooldown > 0
+                        ? `Flare ${hud.versus.flareCooldown.toFixed(1)}s`
+                        : 'Flare (Enter)'}
+                  </button>
+                </div>
+              )}
+
+              {/* Concise Legend */}
+              <div className="hidden items-center gap-2 text-[11px] text-[#9FB2C4] lg:flex">
+                {isTwoPlayer ? (
+                  <>
+                    <span className="text-[#75EBE0]">
+                      P1: ZQSD/WASD · Space{isVersus ? ' · Shift Cloak' : ' · F Mirror'}
+                    </span>
+                    <span aria-hidden="true">|</span>
+                    <span className="text-[#F2C15A]">
+                      P2: ←/→ or J/L · Drag Sun · {isVersus ? 'Enter Flare' : 'Click/Enter Mirror'}
+                    </span>
+                  </>
+                ) : (
+                  <>
+                    <span>ZQSD/WASD</span>
+                    <span aria-hidden="true">·</span>
+                    <span>Drag Sun / Q E</span>
+                    <span aria-hidden="true">·</span>
+                    <span>Right-drag Orbit</span>
+                    <span aria-hidden="true">·</span>
+                    <span>Space Dash</span>
+                    <span aria-hidden="true">·</span>
+                    <span>Backspace Undo</span>
+                    <span aria-hidden="true">·</span>
+                    <span>V View</span>
+                  </>
+                )}
+              </div>
+
+              <button
+                type="button"
+                onClick={() => setShowControls(false)}
+                title="Hide controls"
+                className="flex h-7 items-center gap-1 rounded px-2 text-[11px] text-[#8DA2B5] hover:bg-white/10 hover:text-[#F2ECE0]"
+              >
+                <ChevronDown className="h-3.5 w-3.5" />
+                Hide
+              </button>
+            </div>
+          ) : (
+            <button
+              type="button"
+              onClick={() => setShowControls(true)}
+              className="pointer-events-auto flex h-7 items-center gap-1 rounded-md border border-[#C89A47]/28 bg-[#121C27]/92 px-3 text-[11px] font-medium text-[#C7D4E0] hover:text-[#F2ECE0]"
+            >
+              <ChevronUp className="h-3.5 w-3.5" />
+              Show Controls
+            </button>
+          )}
         </div>
       )}
 
-      {/* Touch Controls (shown only on coarse-pointer / narrow mobile screens) */}
+      {/* Touch Controls */}
       {hud && isPlaying && isTouch && (
         <div className="pointer-events-none absolute inset-x-0 bottom-3 z-20 flex items-end justify-between px-4">
-          {/* Directional pad */}
           <div className="pointer-events-auto grid grid-cols-3 gap-1.5">
             <div />
             <TouchMoveButton
@@ -260,7 +508,6 @@ export default function App() {
             />
           </div>
 
-          {/* Sun turn & dash */}
           <div className="pointer-events-auto flex flex-col items-end gap-2">
             <div className="flex items-center gap-1.5">
               <button
@@ -268,7 +515,7 @@ export default function App() {
                 onPointerDown={() => engineRef.current?.setTouchRotate(-1)}
                 onPointerUp={() => engineRef.current?.setTouchRotate(0)}
                 onPointerLeave={() => engineRef.current?.setTouchRotate(0)}
-                className="flex h-11 w-11 items-center justify-center rounded-md border border-[#C89A47]/40 bg-[#141E2A]/85 text-sm font-semibold text-[#F2D594] active:bg-[#C89A47]/25"
+                className="flex h-11 w-11 items-center justify-center rounded-md border border-[#C89A47]/40 bg-[#121C27]/92 text-sm font-semibold text-[#F2D594]"
                 aria-label="Turn sun left"
               >
                 ↺
@@ -278,88 +525,121 @@ export default function App() {
                 onPointerDown={() => engineRef.current?.setTouchRotate(1)}
                 onPointerUp={() => engineRef.current?.setTouchRotate(0)}
                 onPointerLeave={() => engineRef.current?.setTouchRotate(0)}
-                className="flex h-11 w-11 items-center justify-center rounded-md border border-[#C89A47]/40 bg-[#141E2A]/85 text-sm font-semibold text-[#F2D594] active:bg-[#C89A47]/25"
+                className="flex h-11 w-11 items-center justify-center rounded-md border border-[#C89A47]/40 bg-[#121C27]/92 text-sm font-semibold text-[#F2D594]"
                 aria-label="Turn sun right"
               >
                 ↻
               </button>
             </div>
-            <button
-              type="button"
-              onPointerDown={() => engineRef.current?.triggerDash()}
-              className="h-11 whitespace-nowrap rounded-md border border-[#2B9D94]/60 bg-[#1A3C42]/90 px-5 text-xs font-semibold text-[#E8FDFB] active:bg-[#2B9D94]/50"
-            >
-              Dash
-            </button>
+            <div className="flex items-center gap-1.5">
+              {hud.hasRotatableMirrors && (
+                <button
+                  type="button"
+                  onPointerDown={() => engineRef.current?.triggerRotateMirror()}
+                  className="h-11 rounded-md border border-[#C89A47]/50 bg-[#252019]/92 px-3.5 text-xs font-semibold text-[#F4D99B]"
+                >
+                  Mirror
+                </button>
+              )}
+              <button
+                type="button"
+                onPointerDown={() => engineRef.current?.triggerDash()}
+                className="h-11 whitespace-nowrap rounded-md border border-[#2B9D94]/60 bg-[#1A3C42]/92 px-5 text-xs font-semibold text-[#E8FDFB]"
+              >
+                Dash
+              </button>
+            </div>
           </div>
         </div>
       )}
 
-      {/* TITLE SCREEN OVERLAY — Poised over the live rotating Grand Orrery diorama */}
-      {hud && isTitle && !showStages && (
-        <div className="pointer-events-none absolute inset-0 z-20 flex flex-col items-center justify-center bg-gradient-to-b from-[#101821]/45 via-[#101821]/58 to-[#101821]/78 px-6">
-          <div className="animate-umbra-in pointer-events-auto flex max-w-xl flex-col items-center text-center">
-            <h1 className="font-display text-5xl font-semibold tracking-[0.26em] text-[#F5EFE3] drop-shadow-[0_6px_28px_rgba(0,0,0,0.6)] sm:text-7xl">
+      {/* TITLE SCREEN OVERLAY — Poised over the live rotating 3D observatory */}
+      {hud && isTitle && !showStages && !showArchitect && (
+        <div className="pointer-events-none absolute inset-0 z-20 flex flex-col items-center justify-center bg-gradient-to-b from-[#0E1722]/40 via-[#0E1722]/55 to-[#0E1722]/78 px-6">
+          <div className="animate-umbra-in pointer-events-auto flex max-w-2xl flex-col items-center text-center">
+            <h1 className="font-display text-5xl font-semibold tracking-[0.26em] text-[#F5EFE3] drop-shadow-[0_6px_24px_rgba(0,0,0,0.65)] sm:text-7xl">
               UMBRA
             </h1>
-            <p className="mt-4 max-w-md text-balance text-sm leading-relaxed text-[#DCE5EE] sm:text-base">
-              Turn the sundial to cast shadow bridges across stone, freeze solar sentinels in shade,
-              and darken mirror beams.
+            <p className="mt-3.5 max-w-md text-balance text-sm leading-relaxed text-[#DCE5EE] sm:text-base">
+              An interactive 3D solar observatory. Sculpt shadows, align brass mirrors, trigger sun
+              and shade gates — solo or two players locally.
             </p>
 
-            {/* Mode segmented control */}
-            <div className="mt-7 inline-flex items-center gap-1 rounded-md border border-[#C89A47]/28 bg-[#121B26]/82 p-1">
-              <button
-                type="button"
-                onClick={() => handleMode('STANDARD')}
-                className={`whitespace-nowrap rounded px-3.5 py-1.5 text-xs font-medium transition-colors ${
-                  hud.mode === 'STANDARD'
-                    ? 'bg-[#E6DAC2] text-[#17222F]'
-                    : 'text-[#B9C8D7] hover:text-[#F2ECE0]'
-                }`}
-              >
-                Standard
-              </button>
-              <button
-                type="button"
-                onClick={() => handleMode('SOLAR_TIDE')}
-                className={`whitespace-nowrap rounded px-3.5 py-1.5 text-xs font-medium transition-colors ${
-                  hud.mode === 'SOLAR_TIDE'
-                    ? 'bg-[#D9623B] text-[#FFF6EC]'
-                    : 'text-[#B9C8D7] hover:text-[#F2ECE0]'
-                }`}
-              >
-                Solar Tide
-              </button>
+            {/* Mode selector: Standard / Solar Tide / 2P Coop / 2P Duel */}
+            <div className="mt-6 inline-flex flex-wrap items-center justify-center gap-1 rounded-md border border-[#C89A47]/30 bg-[#121C27]/92 p-1">
+              {(
+                [
+                  { id: 'STANDARD', label: 'Standard', activeClass: 'bg-[#E6DAC2] text-[#17222F]' },
+                  { id: 'SOLAR_TIDE', label: 'Solar Tide', activeClass: 'bg-[#D9623B] text-[#FFF6EC]' },
+                  { id: 'COOP_2P', label: '2P Coop', activeClass: 'bg-[#2B9D94] text-[#F4FFFD]' },
+                  { id: 'VERSUS_2P', label: '2P Duel', activeClass: 'bg-[#C95036] text-[#FFF6EC]' },
+                ] as const
+              ).map((m) => (
+                <button
+                  key={m.id}
+                  type="button"
+                  onClick={() => handleMode(m.id)}
+                  className={`flex items-center gap-1.5 whitespace-nowrap rounded px-3.5 py-1.5 text-xs font-medium transition-colors ${
+                    hud.mode === m.id ? m.activeClass : 'text-[#B9C8D7] hover:text-[#F2ECE0]'
+                  }`}
+                >
+                  {(m.id === 'COOP_2P' || m.id === 'VERSUS_2P') && <Users className="h-3.5 w-3.5" />}
+                  {m.label}
+                </button>
+              ))}
             </div>
-            <p className="mt-2 h-4 text-[11px] text-[#9EB2C4]">
+            <p className="mt-2 h-4 text-[11px] text-[#B4C4D4]">
               {hud.mode === 'SOLAR_TIDE'
-                ? 'The sun drifts steadily clockwise while you move.'
-                : 'Rotate the sun freely to plan and sculpt every crossing.'}
+                ? 'The sun drifts steadily clockwise while you cross.'
+                : hud.mode === 'COOP_2P'
+                  ? 'P1 moves (ZQSD/WASD + Space + F) · P2 turns the sun (←/→ or J/L + Enter mirror).'
+                  : hud.mode === 'VERSUS_2P'
+                    ? 'P1 escapes through the gate · P2 hunts with the sun and Solar Flare (Enter).'
+                    : `Rotate the sun freely across ${LEVELS.length} handcrafted 3D courtyards.`}
             </p>
 
             {/* Primary CTA */}
-            <div className="mt-5 flex items-center gap-3">
+            <div className="mt-5 flex flex-wrap items-center justify-center gap-3">
               <button
                 type="button"
-                onClick={() => handleStart(hud.save.lastStage > 1 ? hud.save.lastStage : 1)}
-                className="flex h-11 items-center gap-2 whitespace-nowrap rounded-md bg-[#2B9D94] px-7 text-sm font-semibold text-[#F4FFFD] transition-colors hover:bg-[#35B2A8] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#E7B962]"
+                onClick={() =>
+                  handleStart(
+                    hud.mode === 'COOP_2P' || hud.mode === 'VERSUS_2P'
+                      ? Math.max(1, hud.save.lastStage)
+                      : hud.save.lastStage > 1
+                        ? hud.save.lastStage
+                        : 1,
+                  )
+                }
+                className="flex h-11 items-center gap-2 whitespace-nowrap rounded-md bg-[#2B9D94] px-7 text-sm font-semibold text-[#F4FFFD] transition-colors hover:bg-[#35B2A8]"
               >
                 <Play className="h-4 w-4 fill-current" />
-                {hud.save.unlockedStage > 1 ? 'Continue' : 'Play'}
+                {isTwoPlayer ? 'Start 2P Match' : hud.save.unlockedStage > 1 ? 'Continue' : 'Play'}
+              </button>
+              <button
+                type="button"
+                onClick={() => setShowArchitect(true)}
+                className="flex h-11 items-center gap-2 whitespace-nowrap rounded-md border border-[#E7B962]/55 bg-[#2A2218]/92 px-5 text-sm font-semibold text-[#F4D99B] transition-colors hover:bg-[#3A2E1E]"
+              >
+                <Compass className="h-4 w-4" />
+                Infinite Architect
               </button>
               <button
                 type="button"
                 onClick={() => setShowStages(true)}
-                className="h-11 whitespace-nowrap rounded-md border border-[#C89A47]/42 bg-[#141E2A]/82 px-5 text-sm font-medium text-[#EBDDC0] transition-colors hover:bg-[#1E2D3E] focus-visible:outline-2 focus-visible:outline-[#2B9D94]"
+                className="h-11 whitespace-nowrap rounded-md border border-[#C89A47]/42 bg-[#121C27]/92 px-5 text-sm font-medium text-[#EBDDC0] transition-colors hover:bg-[#1E2D3E]"
               >
                 Stages
               </button>
             </div>
 
-            {/* Quiet unboxed summary metadata */}
-            <div className="mt-7 flex items-center gap-2.5 text-xs text-[#AFC0D0]">
-              <span>6 courtyards</span>
+            {/* Quiet unboxed metadata */}
+            <div className="mt-6 flex flex-wrap items-center justify-center gap-2.5 text-xs text-[#C2D1DF]">
+              <span>{LEVELS.length} courtyards</span>
+              <span aria-hidden="true">·</span>
+              <span>True 3D WebGL</span>
+              <span aria-hidden="true">·</span>
+              <span>Standalone local play</span>
               <span aria-hidden="true">·</span>
               <span className="font-mono-tabular">
                 {totalStars}/{maxStars} crowns
@@ -377,17 +657,147 @@ export default function App() {
         </div>
       )}
 
+      {/* INFINITE ARCHITECT PANEL (solid surface — no backdrop-blur over WebGL) */}
+      {hud && showArchitect && (
+        <div className="fixed inset-0 z-30 flex items-center justify-center bg-[#0B121A]/86 p-4">
+          <div className="animate-umbra-in w-full max-w-xl rounded-lg border border-[#C89A47]/38 bg-[#15202D] p-6">
+            <div className="flex items-start justify-between gap-4 border-b border-white/10 pb-4">
+              <div>
+                <h2 className="font-display text-2xl font-semibold tracking-[0.1em] text-[#F2ECE0]">
+                  Infinite Architect
+                </h2>
+                <p className="mt-1 text-xs leading-relaxed text-[#9FB2C4]">
+                  Every courtyard is constructed deterministically from its seed and proven solvable
+                  by a state-space solver before you enter.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setShowArchitect(false)}
+                aria-label="Close Infinite Architect"
+                className="flex h-8 w-8 items-center justify-center rounded-md text-[#9FB2C4] hover:bg-white/10 hover:text-[#F2ECE0]"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+
+            <div className="mt-5 grid grid-cols-1 gap-2.5 sm:grid-cols-3">
+              {(
+                [
+                  { id: 'DUSK' as const, label: 'Dusk', desc: 'Compact courts · 1 chime · safe shadow reading' },
+                  { id: 'ECLIPSE' as const, label: 'Eclipse', desc: '2 chimes · rotating corridors · mirror beams' },
+                  { id: 'OBSIDIAN' as const, label: 'Obsidian', desc: '2–3 chimes · plinths · turn budget · sentinels' },
+                ] as const
+              ).map((item) => {
+                const active = architectDiff === item.id;
+                return (
+                  <button
+                    key={item.id}
+                    type="button"
+                    onClick={() => setArchitectDiff(item.id)}
+                    className={`rounded-md border p-3.5 text-left transition-colors ${
+                      active
+                        ? 'border-[#E7B962] bg-[#243140] text-[#F5EFE3]'
+                        : 'border-white/12 bg-[#121B26] text-[#B8C7D6] hover:border-[#C89A47]/45'
+                    }`}
+                  >
+                    <div className="font-display text-sm font-semibold tracking-[0.08em] text-[#E7B962]">
+                      {item.label}
+                    </div>
+                    <p className="mt-1 text-[11px] leading-snug text-[#9EB2C4]">{item.desc}</p>
+                  </button>
+                );
+              })}
+            </div>
+
+            <div className="mt-5">
+              <label htmlFor="umbra-seed-input" className="block text-xs font-medium text-[#C8D6E4]">
+                Seed (optional — leave blank for a new courtyard)
+              </label>
+              <div className="mt-1.5 flex items-center gap-2">
+                <input
+                  id="umbra-seed-input"
+                  type="text"
+                  value={seedInput}
+                  onChange={(e) => setSeedInput(e.target.value.toUpperCase())}
+                  placeholder="ARCH-7K4M-9P2Q"
+                  className="font-mono-tabular h-10 flex-1 rounded-md border border-white/15 bg-[#101822] px-3 text-sm text-[#F2ECE0] placeholder:text-[#5F7488] focus:border-[#2B9D94] focus:outline-none"
+                />
+                <button
+                  type="button"
+                  onClick={() => handleLaunchArchitect(architectDiff, seedInput)}
+                  className="flex h-10 items-center gap-1.5 whitespace-nowrap rounded-md bg-[#2B9D94] px-5 text-sm font-semibold text-[#F4FFFD] transition-colors hover:bg-[#35B2A8]"
+                >
+                  <Sparkles className="h-3.5 w-3.5" />
+                  Construct
+                </button>
+              </div>
+              {hud.generationError && (
+                <p className="mt-2 text-xs text-[#FF9D7D]">{hud.generationError}</p>
+              )}
+              <div className="mt-3 flex flex-wrap items-center justify-between gap-2 rounded-md border border-[#E7B962]/25 bg-[#121B26] px-3 py-2 text-xs">
+                <div className="flex items-center gap-2 text-[#C8D6E4]">
+                  <Calendar className="h-3.5 w-3.5 text-[#E7B962]" />
+                  <span>Daily seed</span>
+                  <span className="font-mono-tabular text-[#E7B962]">{dailySeed}</span>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => handleLaunchDaily(architectDiff)}
+                  className="font-medium text-[#75EBE0] hover:text-[#A4FFF6] hover:underline"
+                >
+                  Play Daily
+                </button>
+              </div>
+            </div>
+
+            {hud.architectStats && (hud.architectStats.completed > 0 || hud.architectStats.recentSeeds.length > 0) && (
+              <div className="mt-5 border-t border-white/10 pt-4 text-xs">
+                <div className="flex flex-wrap items-center gap-2 text-[#B8C7D6]">
+                  <span>
+                    Completed <strong className="font-mono-tabular text-[#75EBE0]">{hud.architectStats.completed}</strong>
+                  </span>
+                  <span aria-hidden="true">·</span>
+                  <span>
+                    Best score <strong className="font-mono-tabular text-[#F2C15A]">{hud.architectStats.bestScore}</strong>
+                  </span>
+                  <span aria-hidden="true">·</span>
+                  <span className="font-mono-tabular text-[#8DA2B5]">
+                    Dusk {hud.architectStats.byDifficulty.DUSK} / Eclipse {hud.architectStats.byDifficulty.ECLIPSE} / Obsidian {hud.architectStats.byDifficulty.OBSIDIAN}
+                  </span>
+                </div>
+                {hud.architectStats.recentSeeds.length > 0 && (
+                  <div className="mt-2.5 flex flex-wrap items-center gap-2">
+                    <span className="text-[11px] text-[#7D95AA]">Recent:</span>
+                    {hud.architectStats.recentSeeds.map((entry) => (
+                      <button
+                        key={entry.seed}
+                        type="button"
+                        onClick={() => handleLaunchArchitect(entry.difficulty, entry.seed)}
+                        className="font-mono-tabular text-[11px] text-[#E7B962] underline decoration-[#E7B962]/35 underline-offset-4 hover:text-[#FFF0C8]"
+                      >
+                        {entry.seed}
+                      </button>
+                    ))}
+                  </div>
+                )}
+              </div>
+            )}
+          </div>
+        </div>
+      )}
+
       {/* STAGE SELECTOR */}
       {hud && showStages && (
-        <div className="fixed inset-0 z-30 flex items-center justify-center bg-[#0D141D]/78 p-4 backdrop-blur-sm">
-          <div className="animate-umbra-in w-full max-w-2xl rounded-lg border border-[#C89A47]/30 bg-[#15202D] p-6">
+        <div className="fixed inset-0 z-30 flex items-center justify-center bg-[#0B121A]/86 p-4">
+          <div className="animate-umbra-in max-h-[88vh] w-full max-w-2xl overflow-y-auto rounded-lg border border-[#C89A47]/35 bg-[#15202D] p-6">
             <div className="flex items-start justify-between gap-4 border-b border-white/10 pb-4">
               <div>
                 <h2 className="font-display text-2xl font-semibold tracking-[0.1em] text-[#F2ECE0]">
                   Courtyards
                 </h2>
                 <p className="mt-1 text-xs text-[#9FB2C4]">
-                  {totalStars} of {maxStars} crowns earned · Clear, collect Star Motes, and beat par time.
+                  {totalStars} of {maxStars} crowns earned · Stages VII–IX introduce plates, dual gates, and mirror relays.
                 </p>
               </div>
               <button
@@ -403,7 +813,7 @@ export default function App() {
             <div className="mt-5 grid grid-cols-1 gap-3 sm:grid-cols-2">
               {LEVELS.map((lvl) => {
                 const rec = getStageRecord(hud.save, lvl.id);
-                const unlocked = unlockAllPreview || lvl.id <= hud.save.unlockedStage;
+                const unlocked = unlockAllPreview || isTwoPlayer || lvl.id <= hud.save.unlockedStage;
                 return (
                   <button
                     key={lvl.id}
@@ -426,9 +836,7 @@ export default function App() {
                             <Star
                               key={idx}
                               className={`h-3.5 w-3.5 ${
-                                idx <= rec.bestStars
-                                  ? 'fill-[#F2C15A] text-[#F2C15A]'
-                                  : 'text-[#4B6175]'
+                                idx <= rec.bestStars ? 'fill-[#F2C15A] text-[#F2C15A]' : 'text-[#4B6175]'
                               }`}
                             />
                           ))}
@@ -438,14 +846,24 @@ export default function App() {
                       )}
                     </div>
                     <p className="mt-1.5 text-xs leading-relaxed text-[#9EB2C4]">{lvl.subtitle}</p>
-                    <div className="mt-3 flex items-center gap-2 text-[11px] text-[#7D95AA]">
+                    <div className="mt-3 flex flex-wrap items-center gap-2 text-[11px] text-[#7D95AA]">
                       <span className="font-mono-tabular">Par {lvl.parTime}s</span>
+                      {lvl.sunTurnBudget && (
+                        <>
+                          <span aria-hidden="true">·</span>
+                          <span className="font-mono-tabular text-[#E7B962]">{lvl.sunTurnBudget} turn budget</span>
+                        </>
+                      )}
+                      {lvl.plates && lvl.plates.length > 0 && (
+                        <>
+                          <span aria-hidden="true">·</span>
+                          <span className="text-[#75EBE0]">Plates</span>
+                        </>
+                      )}
                       {rec.bestTime !== null && (
                         <>
                           <span aria-hidden="true">·</span>
-                          <span className="font-mono-tabular text-[#75EBE0]">
-                            Best {formatTime(rec.bestTime)}
-                          </span>
+                          <span className="font-mono-tabular text-[#75EBE0]">Best {formatTime(rec.bestTime)}</span>
                         </>
                       )}
                     </div>
@@ -475,18 +893,29 @@ export default function App() {
       )}
 
       {/* PAUSE & SETTINGS OVERLAY */}
-      {hud && hud.phase === 'PAUSED' && !showStages && (
-        <div className="fixed inset-0 z-30 flex items-center justify-center bg-[#0D141D]/74 p-4 backdrop-blur-sm">
-          <div className="animate-umbra-in w-full max-w-sm rounded-lg border border-[#C89A47]/30 bg-[#15202D] p-6">
+      {hud && hud.phase === 'PAUSED' && !showStages && !showArchitect && (
+        <div className="fixed inset-0 z-30 flex items-center justify-center bg-[#0B121A]/82 p-4">
+          <div className="animate-umbra-in w-full max-w-sm rounded-lg border border-[#C89A47]/35 bg-[#15202D] p-6">
             <h2 className="font-display text-2xl font-semibold tracking-[0.12em] text-[#F2ECE0]">
               Paused
             </h2>
             <p className="mt-1 text-xs text-[#9EB2C4]">
-              {hud.stageRoman}. {hud.stageTitle}
+              {isArchitect && hud.architect
+                ? `${hud.architect.difficulty} · ${hud.architect.archetype} · ${hud.architect.seed}`
+                : `${hud.stageRoman}. ${hud.stageTitle}`}
             </p>
 
-            {/* Audio & Motion controls */}
             <div className="mt-5 space-y-4 border-y border-white/10 py-4 text-xs">
+              <div className="flex items-center justify-between gap-4">
+                <span className="text-[#D4DFEA]">Camera view</span>
+                <button
+                  type="button"
+                  onClick={() => engineRef.current?.toggleCameraMode()}
+                  className="font-medium text-[#E7B962] hover:underline"
+                >
+                  {hud.cameraMode === 'OBLIQUE' ? '3D Oblique' : 'Top-Down'}
+                </button>
+              </div>
               <div className="flex items-center justify-between gap-4">
                 <span className="text-[#D4DFEA]">Sound</span>
                 <button
@@ -524,29 +953,61 @@ export default function App() {
                   {hud.save.reducedMotion ? 'On' : 'Off'}
                 </button>
               </div>
-              <div className="flex items-center justify-between gap-4">
-                <span className="text-[#D4DFEA]">Mode</span>
-                <div className="flex items-center gap-1 rounded border border-white/10 bg-[#101822] p-0.5">
-                  <button
-                    type="button"
-                    onClick={() => handleMode('STANDARD')}
-                    className={`rounded px-2 py-1 text-[11px] font-medium ${
-                      hud.mode === 'STANDARD' ? 'bg-[#E6DAC2] text-[#15202D]' : 'text-[#9EB2C4]'
-                    }`}
-                  >
-                    Standard
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => handleMode('SOLAR_TIDE')}
-                    className={`rounded px-2 py-1 text-[11px] font-medium ${
-                      hud.mode === 'SOLAR_TIDE' ? 'bg-[#D9623B] text-[#FFF6EC]' : 'text-[#9EB2C4]'
-                    }`}
-                  >
-                    Solar Tide
-                  </button>
+              {isArchitect && hud.architect && (
+                <>
+                  <div className="flex items-center justify-between gap-4 pt-1">
+                    <span className="text-[#D4DFEA]">Verified route &amp; ghost</span>
+                    <button
+                      type="button"
+                      onClick={() => engineRef.current?.toggleWitnessPreview()}
+                      className="font-medium text-[#75EBE0] hover:underline"
+                    >
+                      {hud.architect.showHintPath ? 'Shown' : 'Hidden'}
+                    </button>
+                  </div>
+                  <div className="rounded bg-[#101822] p-2.5 text-[11px] leading-relaxed text-[#9EB2C4]">
+                    <div className="font-medium text-[#E7B962]">
+                      Solver rating {hud.architect.score}/100 · {hud.architect.minSteps} actions
+                    </div>
+                    <p className="mt-1">{hud.architect.reasons[0]}</p>
+                  </div>
+                </>
+              )}
+              {isVersus && hud.versus && (
+                <div className="space-y-3 pt-1">
+                  <div className="flex items-center justify-between gap-4">
+                    <span className="text-[#D4DFEA]">Match format</span>
+                    <div className="flex items-center gap-1.5">
+                      {([3, 5] as const).map((bo) => (
+                        <button
+                          key={bo}
+                          type="button"
+                          onClick={() => engineRef.current?.setDuelBestOf(bo)}
+                          className={`rounded px-2 py-0.5 font-mono-tabular text-[11px] font-medium ${
+                            hud.versus!.bestOf === bo
+                              ? 'bg-[#D9623B] text-[#FFF6EC]'
+                              : 'bg-white/10 text-[#C7D4E0] hover:bg-white/18'
+                          }`}
+                        >
+                          Bo{bo}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                  <div className="flex items-center justify-between gap-4">
+                    <span className="text-[#D4DFEA]">
+                      Duel Score ({hud.versus.p1Wins}–{hud.versus.p2Wins})
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => engineRef.current?.resetDuelScores()}
+                      className="font-medium text-[#FF9C6B] hover:underline"
+                    >
+                      Reset
+                    </button>
+                  </div>
                 </div>
-              </div>
+              )}
             </div>
 
             <div className="mt-5 flex flex-col gap-2">
@@ -585,31 +1046,43 @@ export default function App() {
         </div>
       )}
 
-      {/* GAME OVER OVERLAY */}
+      {/* GAME OVER / P2 DUEL ROUND WIN */}
       {hud && hud.phase === 'GAME_OVER' && !showStages && (
-        <div className="fixed inset-0 z-30 flex items-center justify-center bg-[#0D141D]/72 p-4 backdrop-blur-sm">
+        <div className="fixed inset-0 z-30 flex items-center justify-center bg-[#0B121A]/82 p-4">
           <div className="animate-umbra-in w-full max-w-sm rounded-lg border border-[#D9623B]/45 bg-[#16202C] p-6 text-center">
             <h2 className="font-display text-2xl font-semibold tracking-[0.1em] text-[#FFAD8C]">
-              {hud.failReason === 'sentinel'
-                ? 'Intercepted'
-                : hud.failReason === 'mirror'
-                  ? 'Scorched by Mirror'
-                  : 'Overheated'}
+              {isVersus
+                ? hud.versus?.matchWinner === 'P2'
+                  ? 'Sun Keeper Wins Match'
+                  : 'Sun Keeper Wins Round'
+                : hud.failReason === 'sentinel'
+                  ? 'Intercepted'
+                  : hud.failReason === 'mirror'
+                    ? 'Scorched by Mirror'
+                    : 'Overheated'}
             </h2>
-            <p className="mt-2 text-sm leading-relaxed text-[#C4D2DF]">
-              {hud.failReason === 'sentinel'
-                ? 'Turn the sun to sweep a shadow over the sentinel and freeze it in place.'
-                : hud.failReason === 'mirror'
-                  ? 'Shade the mirror collector with a pillar or push a bronze plinth into its beam.'
-                  : 'Cool down inside cast shadows and dash quickly across sunlit gaps.'}
-            </p>
+            {isVersus && hud.versus ? (
+              <p className="font-mono-tabular mt-2 text-sm text-[#E5DAC5]">
+                Score: <span className="text-[#75EBE0]">P1 {hud.versus.p1Wins}</span> —{' '}
+                <span className="text-[#FF9C6B]">P2 {hud.versus.p2Wins}</span>{' '}
+                <span className="text-xs text-[#8DA2B5]">(Bo{hud.versus.bestOf})</span>
+              </p>
+            ) : (
+              <p className="mt-2 text-sm leading-relaxed text-[#C4D2DF]">
+                {hud.failReason === 'sentinel'
+                  ? 'Turn the sun to sweep a shadow over the sentinel and freeze it in place.'
+                  : hud.failReason === 'mirror'
+                    ? 'Shade the mirror collector, rotate it (F), or block its beam with a bronze plinth.'
+                    : 'Cool down inside cast shadows and dash quickly across sunlit gaps.'}
+              </p>
+            )}
             <div className="mt-6 flex items-center justify-center gap-2.5">
               <button
                 type="button"
                 onClick={() => engineRef.current?.restartStage()}
                 className="h-10 whitespace-nowrap rounded-md bg-[#D9623B] px-6 text-sm font-semibold text-[#FFF7F0] transition-colors hover:bg-[#E4714A]"
               >
-                Try Again
+                {isVersus ? (hud.versus?.matchWinner ? 'New Match' : 'Next Round') : 'Try Again'}
               </button>
               <button
                 type="button"
@@ -624,33 +1097,116 @@ export default function App() {
         </div>
       )}
 
-      {/* STAGE CLEAR / FINAL VICTORY OVERLAY */}
-      {hud && (hud.phase === 'STAGE_CLEAR' || hud.phase === 'VICTORY') && hud.stageSummary && !showStages && (
-        <div className="fixed inset-0 z-30 flex items-center justify-center bg-[#0D141D]/76 p-4 backdrop-blur-sm">
-          <div className="animate-umbra-in w-full max-w-md rounded-lg border border-[#2B9D94]/45 bg-[#15202D] p-7 text-center">
-            <h2 className="font-display text-3xl font-semibold tracking-[0.12em] text-[#F2ECE0]">
-              {hud.phase === 'VICTORY' ? 'Eclipse Complete' : 'Courtyard Cleared'}
+      {/* INFINITE ARCHITECT COMPLETION SCREEN */}
+      {hud && hud.phase === 'ARCHITECT_CLEAR' && hud.architectSummary && !showStages && !showArchitect && (
+        <div className="fixed inset-0 z-30 flex items-center justify-center bg-[#0B121A]/85 p-4">
+          <div className="animate-umbra-in w-full max-w-md rounded-lg border border-[#C89A47]/45 bg-[#15202D] p-7 text-center">
+            <h2 className="font-display text-3xl font-semibold tracking-[0.1em] text-[#F2ECE0]">
+              Courtyard Solved
             </h2>
             <p className="mt-1 text-xs text-[#9EB2C4]">
-              {hud.stageRoman}. {hud.stageTitle}
-              {hud.stageSummary.isNewBestTime ? ' · New best time' : ''}
+              {hud.architectSummary.difficulty} · {hud.architectSummary.archetype}
             </p>
+            <button
+              type="button"
+              onClick={() => handleCopySeed(hud.architectSummary!.seed)}
+              className="font-mono-tabular mt-2 inline-flex items-center gap-1.5 text-xs text-[#E7B962] hover:text-[#FFF0C8]"
+            >
+              {hud.architectSummary.seed}
+              {copiedSeed ? <Check className="h-3.5 w-3.5 text-[#75EBE0]" /> : <Copy className="h-3.5 w-3.5 opacity-75" />}
+            </button>
 
-            {/* 3 Earned Crowns */}
-            <div className="mt-5 flex items-center justify-center gap-3">
-              {[1, 2, 3].map((idx) => (
-                <Star
-                  key={idx}
-                  className={`h-8 w-8 transition-transform ${
-                    idx <= hud.stageSummary!.starsEarned
-                      ? 'fill-[#F2C15A] text-[#F2C15A]'
-                      : 'text-[#3C5063]'
-                  }`}
-                />
-              ))}
+            <div className="mt-5 space-y-2 border-y border-white/10 py-4 text-left text-xs">
+              <div className="flex items-center justify-between">
+                <span className="text-[#C7D4E0]">Challenge score</span>
+                <span className="font-mono-tabular font-semibold text-[#F2C15A]">{hud.architectSummary.challengeScore}</span>
+              </div>
+              <div className="flex items-center justify-between">
+                <span className="text-[#C7D4E0]">Completion time</span>
+                <span className="font-mono-tabular text-[#75EBE0]">
+                  {formatTime(hud.architectSummary.time)} / {hud.architectSummary.parTime}s par
+                </span>
+              </div>
+              <div className="flex items-center justify-between">
+                <span className="text-[#C7D4E0]">Sun rotation</span>
+                <span className="font-mono-tabular text-[#F2ECE0]">{hud.architectSummary.sunRotatedDeg}°</span>
+              </div>
+              <div className="flex items-center justify-between">
+                <span className="text-[#C7D4E0]">Star Motes</span>
+                <span className="font-mono-tabular text-[#F2C15A]">
+                  {hud.architectSummary.motesCollected}/{hud.architectSummary.motesTotal}
+                </span>
+              </div>
+              <div className="flex items-center justify-between pt-1 text-[#95A9BC]">
+                <span>Verified optimal path</span>
+                <span className="font-mono-tabular">
+                  {hud.architectSummary.minSteps} actions · {hud.architectSummary.minSunTurns} turns
+                </span>
+              </div>
             </div>
 
-            {/* Clean unboxed breakdown rows */}
+            <div className="mt-6 flex flex-wrap items-center justify-center gap-2.5">
+              <button
+                type="button"
+                onClick={() => handleLaunchArchitect(hud.architectSummary!.difficulty)}
+                className="h-10 whitespace-nowrap rounded-md bg-[#2B9D94] px-6 text-sm font-semibold text-[#F4FFFD] transition-colors hover:bg-[#35B2A8]"
+              >
+                Next Courtyard
+              </button>
+              <button
+                type="button"
+                onClick={() => engineRef.current?.restartStage()}
+                className="h-10 whitespace-nowrap rounded-md border border-white/15 px-4 text-sm font-medium text-[#E5DAC5] hover:bg-white/10"
+              >
+                Replay Seed
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setSeedInput(hud.architectSummary!.seed);
+                  setShowArchitect(true);
+                }}
+                className="h-10 whitespace-nowrap rounded-md px-3 text-sm font-medium text-[#9EB2C4] hover:text-[#F2ECE0]"
+              >
+                Change Seed
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* STAGE CLEAR / FINAL VICTORY / P1 DUEL ROUND WIN */}
+      {hud && (hud.phase === 'STAGE_CLEAR' || hud.phase === 'VICTORY') && hud.stageSummary && !showStages && !showArchitect && (
+        <div className="fixed inset-0 z-30 flex items-center justify-center bg-[#0B121A]/82 p-4">
+          <div className="animate-umbra-in w-full max-w-md rounded-lg border border-[#2B9D94]/45 bg-[#15202D] p-7 text-center">
+            <h2 className="font-display text-3xl font-semibold tracking-[0.12em] text-[#F2ECE0]">
+              {isVersus
+                ? hud.versus?.matchWinner === 'P1'
+                  ? 'Runner Wins Match'
+                  : 'Runner Wins Round'
+                : hud.phase === 'VICTORY'
+                  ? 'Eclipse Complete'
+                  : 'Courtyard Cleared'}
+            </h2>
+            <p className="mt-1 text-xs text-[#9EB2C4]">
+              {isVersus && hud.versus
+                ? `Score: P1 ${hud.versus.p1Wins} — P2 ${hud.versus.p2Wins} (Bo${hud.versus.bestOf})`
+                : `${hud.stageRoman}. ${hud.stageTitle}${hud.stageSummary.isNewBestTime ? ' · New best time' : ''}`}
+            </p>
+
+            {!isVersus && (
+              <div className="mt-5 flex items-center justify-center gap-3">
+                {[1, 2, 3].map((idx) => (
+                  <Star
+                    key={idx}
+                    className={`h-8 w-8 transition-transform ${
+                      idx <= hud.stageSummary!.starsEarned ? 'fill-[#F2C15A] text-[#F2C15A]' : 'text-[#3C5063]'
+                    }`}
+                  />
+                ))}
+              </div>
+            )}
+
             <div className="mt-6 space-y-2 border-y border-white/10 py-4 text-left text-xs">
               <div className="flex items-center justify-between">
                 <span className="text-[#C7D4E0]">Reached the Eclipse Gate</span>
@@ -660,69 +1216,70 @@ export default function App() {
                 <span className="text-[#C7D4E0]">
                   Star Motes ({hud.stageSummary.motesCollected}/{hud.stageSummary.motesTotal})
                 </span>
-                <span
-                  className={`font-medium ${
-                    hud.stageSummary.gotAllMotes ? 'text-[#F2C15A]' : 'text-[#758A9E]'
-                  }`}
-                >
+                <span className={`font-medium ${hud.stageSummary.gotAllMotes ? 'text-[#F2C15A]' : 'text-[#758A9E]'}`}>
                   {hud.stageSummary.gotAllMotes ? 'Earned' : 'Missed'}
                 </span>
               </div>
               <div className="flex items-center justify-between">
-                <span className="text-[#C7D4E0]">
-                  Time <span className="font-mono-tabular">{formatTime(hud.stageSummary.time)}</span>{' '}
-                  / {hud.stageSummary.parTime}s par
+                <span className="text-[#C7D4E0]">Time</span>
+                <span className="font-mono-tabular text-[#E7B962]">
+                  {formatTime(hud.stageSummary.time)} / {hud.stageSummary.parTime}s par
                 </span>
-                <span
-                  className={`font-medium ${
-                    hud.stageSummary.gotParTime ? 'text-[#F2C15A]' : 'text-[#758A9E]'
-                  }`}
-                >
-                  {hud.stageSummary.gotParTime ? 'Earned' : 'Over par'}
-                </span>
-              </div>
-              <div className="flex items-center justify-between pt-1 text-[#95A9BC]">
-                <span>Total sun rotation</span>
-                <span className="font-mono-tabular">{hud.stageSummary.sunRotatedDeg}°</span>
               </div>
             </div>
 
-            <div className="mt-6 flex items-center justify-center gap-3">
-              {hud.phase === 'STAGE_CLEAR' ? (
-                <button
-                  type="button"
-                  onClick={() => engineRef.current?.nextStage()}
-                  className="h-10 whitespace-nowrap rounded-md bg-[#2B9D94] px-6 text-sm font-semibold text-[#F4FFFD] transition-colors hover:bg-[#35B2A8]"
-                >
-                  Next Courtyard
-                </button>
+            <div className="mt-6 flex flex-wrap items-center justify-center gap-2.5">
+              {isVersus ? (
+                <>
+                  <button
+                    type="button"
+                    onClick={() => engineRef.current?.restartStage()}
+                    className="h-10 whitespace-nowrap rounded-md bg-[#2B9D94] px-6 text-sm font-semibold text-[#F4FFFD] hover:bg-[#35B2A8]"
+                  >
+                    {hud.versus?.matchWinner ? 'New Match' : 'Rematch'}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => engineRef.current?.nextStage()}
+                    className="h-10 whitespace-nowrap rounded-md border border-white/15 px-4 text-sm font-medium text-[#E5DAC5] hover:bg-white/10"
+                  >
+                    Next Court
+                  </button>
+                </>
               ) : (
-                <button
-                  type="button"
-                  onClick={() => {
-                    engineRef.current?.setMode(
-                      hud.mode === 'STANDARD' ? 'SOLAR_TIDE' : 'STANDARD',
-                    );
-                    handleStart(1);
-                  }}
-                  className="h-10 whitespace-nowrap rounded-md bg-[#D9623B] px-6 text-sm font-semibold text-[#FFF7F0] transition-colors hover:bg-[#E4714A]"
-                >
-                  {hud.mode === 'STANDARD' ? 'Try Solar Tide' : 'Play Standard'}
-                </button>
+                <>
+                  {hud.phase === 'STAGE_CLEAR' ? (
+                    <button
+                      type="button"
+                      onClick={() => engineRef.current?.nextStage()}
+                      className="h-10 whitespace-nowrap rounded-md bg-[#2B9D94] px-6 text-sm font-semibold text-[#F4FFFD] hover:bg-[#35B2A8]"
+                    >
+                      Next Courtyard
+                    </button>
+                  ) : (
+                    <button
+                      type="button"
+                      onClick={() => setShowArchitect(true)}
+                      className="h-10 whitespace-nowrap rounded-md bg-[#2B9D94] px-6 text-sm font-semibold text-[#F4FFFD] hover:bg-[#35B2A8]"
+                    >
+                      Infinite Architect
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    onClick={() => engineRef.current?.restartStage()}
+                    className="h-10 whitespace-nowrap rounded-md border border-white/15 px-4 text-sm font-medium text-[#E5DAC5] hover:bg-white/10"
+                  >
+                    Replay
+                  </button>
+                </>
               )}
               <button
                 type="button"
-                onClick={() => engineRef.current?.restartStage()}
-                className="h-10 whitespace-nowrap rounded-md border border-white/15 px-4 text-sm font-medium text-[#E5DAC5] hover:bg-white/10"
-              >
-                Replay
-              </button>
-              <button
-                type="button"
-                onClick={() => setShowStages(true)}
+                onClick={() => engineRef.current?.goToTitle()}
                 className="h-10 whitespace-nowrap rounded-md px-3 text-sm font-medium text-[#9EB2C4] hover:text-[#F2ECE0]"
               >
-                Stages
+                Menu
               </button>
             </div>
           </div>
@@ -744,11 +1301,15 @@ function TouchMoveButton({
   return (
     <button
       type="button"
-      onPointerDown={onStart}
+      onPointerDown={(e) => {
+        e.preventDefault();
+        onStart();
+      }}
       onPointerUp={onEnd}
       onPointerLeave={onEnd}
       onPointerCancel={onEnd}
-      className="flex h-11 w-11 items-center justify-center rounded-md border border-white/20 bg-[#141E2A]/82 text-base font-semibold text-[#E5DAC5] active:bg-white/20"
+      aria-label={`Move ${label}`}
+      className="flex h-12 w-12 items-center justify-center rounded-md border border-white/20 bg-[#121C27]/92 text-base font-semibold text-[#F2ECE0] active:bg-[#2B9D94]/45"
     >
       {label}
     </button>

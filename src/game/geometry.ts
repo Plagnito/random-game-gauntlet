@@ -1,4 +1,28 @@
-import { MirrorDef, MirrorState, RectObstacle, Vec2, WORLD } from './types';
+import { CourtyardBounds, MirrorDef, MirrorState, PlateDef, PlateState, RectObstacle, Vec2, WORLD } from './types';
+
+/**
+ * Canonical gameplay & thermal constants shared between live simulation engine
+ * and the Infinite Architect solver so both always agree 1:1.
+ */
+export const SOLAR_RULES = {
+  PLAYER_SPEED: 205,
+  DASH_SPEED: 540,
+  DASH_DURATION: 0.165,
+  DASH_COOLDOWN: 0.88,
+  SUN_ROTATE_SPEED: 1.24, // rad/s (~71°/s)
+  SOLAR_TIDE_DRIFT: 0.25, // rad/s (~14.3°/s)
+  HEAT_RATE_SUN: 0.37, // heat units/sec
+  HEAT_RATE_MIRROR: 0.82, // heat units/sec
+  COOL_RATE: 0.92, // heat units/sec
+  WATCH_SENTINEL_HEAT_RATE: 1.15, // rapid solar lock beam rate when spotted
+  PLINTH_PUSH_SPEED: 108,
+  SOLAR_FLARE_MULT: 1.8, // 2P Duel heat intensity boost during flare
+  SOLAR_FLARE_DURATION: 1.8, // seconds
+  SOLAR_FLARE_COOLDOWN: 7.0, // seconds
+  SHADE_CLOAK_DURATION: 2.0, // 2P Duel P1 defensive shadow veil
+  SHADE_CLOAK_COOLDOWN: 6.5, // seconds
+  TURN_BUDGET_STEP_DEG: 30, // degrees per discrete turn budget pip
+} as const;
 
 export function clamp(v: number, min: number, max: number): number {
   return Math.max(min, Math.min(max, v));
@@ -218,30 +242,35 @@ export function hasLineOfSight(a: Vec2, b: Vec2, obstacles: RectObstacle[]): boo
 /**
  * Intersect ray with courtyard outer boundary.
  */
-export function intersectRayBounds(origin: Vec2, dir: Vec2): number {
+export function intersectRayBounds(origin: Vec2, dir: Vec2, bounds?: CourtyardBounds): number {
+  const hw = bounds?.halfW ?? WORLD.HALF_W;
+  const hh = bounds?.halfH ?? WORLD.HALF_H;
   let best: number = WORLD.SHADOW_DISTANCE;
-  if (dir.x > 1e-8) best = Math.min(best, (WORLD.HALF_W - origin.x) / dir.x);
-  if (dir.x < -1e-8) best = Math.min(best, (-WORLD.HALF_W - origin.x) / dir.x);
-  if (dir.y > 1e-8) best = Math.min(best, (WORLD.HALF_H - origin.y) / dir.y);
-  if (dir.y < -1e-8) best = Math.min(best, (-WORLD.HALF_H - origin.y) / dir.y);
+  if (dir.x > 1e-8) best = Math.min(best, (hw - origin.x) / dir.x);
+  if (dir.x < -1e-8) best = Math.min(best, (-hw - origin.x) / dir.x);
+  if (dir.y > 1e-8) best = Math.min(best, (hh - origin.y) / dir.y);
+  if (dir.y < -1e-8) best = Math.min(best, (-hh - origin.y) / dir.y);
   return Math.max(0, best);
 }
 
 /**
- * Evaluates all fixed brass mirrors:
- * A mirror fires its reflected sunbeam ONLY if its collector center is NOT in shadow.
- * Its beam stops at the first obstacle (pillar, wall, or movable plinth) or courtyard rim.
+ * Evaluates all brass mirrors including chained mirror-to-mirror relays:
+ * A mirror fires its reflected sunbeam if EITHER:
+ *  (a) its collector center is exposed to direct sunlight, OR
+ *  (b) an already-active mirror beam strikes its collector before any obstacle.
+ * Loop-safe fixed-point propagation bounded by `mirrors.length`.
  */
 export function computeMirrors(
   mirrors: MirrorDef[],
   sunAngle: number,
   obstacles: RectObstacle[],
+  bounds?: CourtyardBounds,
 ): MirrorState[] {
-  return mirrors.map((m) => {
+  const states: MirrorState[] = mirrors.map((m) => {
     const origin = { x: m.x, y: m.y };
     const shaded = isPointInCastShadow(origin, sunAngle, obstacles);
     const dir = { x: Math.cos(m.beamAngle), y: Math.sin(m.beamAngle) };
-    let beamLength = intersectRayBounds(origin, dir);
+    let beamLength = intersectRayBounds(origin, dir, bounds);
     let blockedBy: string | undefined;
 
     for (const obs of obstacles) {
@@ -264,6 +293,30 @@ export function computeMirrors(
       blockedBy,
     };
   });
+
+  // Fixed-point propagation for mirror -> mirror relays (max N passes, zero cycles)
+  for (let pass = 0; pass < states.length; pass++) {
+    let changed = false;
+    for (let i = 0; i < states.length; i++) {
+      const target = states[i];
+      if (target.active) continue;
+      for (let j = 0; j < states.length; j++) {
+        if (i === j) continue;
+        const src = states[j];
+        if (!src.active || src.beamLength < 4) continue;
+        const halfW = (src.width ?? 38) * 0.5 + WORLD.MIRROR_RADIUS * 0.45;
+        if (pointToSegmentDist({ x: target.x, y: target.y }, { x: src.x, y: src.y }, src.beamEnd) <= halfW) {
+          target.active = true;
+          target.relayedFrom = src.id;
+          changed = true;
+          break;
+        }
+      }
+    }
+    if (!changed) break;
+  }
+
+  return states;
 }
 
 /**
@@ -355,10 +408,17 @@ export function circleOverlapsRect(cx: number, cy: number, radius: number, rect:
   return dx * dx + dy * dy < radius * radius;
 }
 
-export function clampToCourtyard(x: number, y: number, radius: number): Vec2 {
+export function clampToCourtyard(
+  x: number,
+  y: number,
+  radius: number,
+  bounds?: CourtyardBounds,
+): Vec2 {
+  const hw = bounds?.halfW ?? WORLD.HALF_W;
+  const hh = bounds?.halfH ?? WORLD.HALF_H;
   return {
-    x: clamp(x, -WORLD.HALF_W + radius, WORLD.HALF_W - radius),
-    y: clamp(y, -WORLD.HALF_H + radius, WORLD.HALF_H - radius),
+    x: clamp(x, -hw + radius, hw - radius),
+    y: clamp(y, -hh + radius, hh - radius),
   };
 }
 
@@ -375,4 +435,79 @@ export function evaluateLightExposure(
   const inMirrorBeam = isPointInMirrorBeam(point, mirrors, -2);
   const isLit = !inCastShadow || inMirrorBeam;
   return { inCastShadow, inMirrorBeam, isLit };
+}
+
+/**
+ * Filters out retracted (open) barrier obstacles so collision, raycasts, mirrors,
+ * and cast shadows all agree 1:1 with the visual barrier state.
+ */
+export function getActiveObstacles(
+  obstacles: RectObstacle[],
+  openBarrierIds: ReadonlySet<string>,
+): RectObstacle[] {
+  if (openBarrierIds.size === 0) return obstacles;
+  return obstacles.filter((o) => o.kind !== 'barrier' || !openBarrierIds.has(o.id));
+}
+
+/**
+ * Evaluates Sun/Shade pressure plates deterministically against non-barrier obstacles
+ * (preventing barrier-on-own-plate oscillation), returning live plate states and the set
+ * of barrier IDs that are currently retracted (open).
+ *
+ * Rule: A barrier linked to one or more plates opens whenever ALL linked plates are active.
+ * A barrier with no linked plates respects `startsOpen`.
+ */
+export function evaluatePlatesAndBarriers(
+  plates: PlateDef[] | undefined,
+  obstacles: RectObstacle[],
+  sunAngle: number,
+  mirrorsDef: MirrorDef[],
+  bounds?: CourtyardBounds,
+): { plateStates: PlateState[]; openBarrierIds: Set<string>; activeObstacles: RectObstacle[]; mirrors: MirrorState[] } {
+  const plateList = plates ?? [];
+  if (plateList.length === 0) {
+    const openBarrierIds = new Set<string>();
+    for (const o of obstacles) {
+      if (o.kind === 'barrier' && o.startsOpen) openBarrierIds.add(o.id);
+    }
+    const activeObstacles = getActiveObstacles(obstacles, openBarrierIds);
+    const mirrors = computeMirrors(mirrorsDef, sunAngle, activeObstacles, bounds);
+    return { plateStates: [], openBarrierIds, activeObstacles, mirrors };
+  }
+
+  // Evaluate plates using non-barrier obstacles so barriers never flicker their own plate.
+  const solidBase = obstacles.filter((o) => o.kind !== 'barrier');
+  const baseMirrors = computeMirrors(mirrorsDef, sunAngle, solidBase, bounds);
+
+  const plateStates: PlateState[] = plateList.map((p) => {
+    const light = evaluateLightExposure({ x: p.x, y: p.y }, sunAngle, solidBase, baseMirrors);
+    const active = p.kind === 'sun_plate' ? light.isLit : !light.isLit;
+    return {
+      ...p,
+      radius: p.radius ?? 24,
+      active,
+    };
+  });
+
+  const openBarrierIds = new Set<string>();
+  const barrierTargets = new Map<string, PlateState[]>();
+  for (const ps of plateStates) {
+    const arr = barrierTargets.get(ps.targetBarrierId) ?? [];
+    arr.push(ps);
+    barrierTargets.set(ps.targetBarrierId, arr);
+  }
+
+  for (const o of obstacles) {
+    if (o.kind !== 'barrier') continue;
+    const linked = barrierTargets.get(o.id);
+    if (!linked || linked.length === 0) {
+      if (o.startsOpen) openBarrierIds.add(o.id);
+    } else if (linked.every((pl) => pl.active)) {
+      openBarrierIds.add(o.id);
+    }
+  }
+
+  const activeObstacles = getActiveObstacles(obstacles, openBarrierIds);
+  const mirrors = computeMirrors(mirrorsDef, sunAngle, activeObstacles, bounds);
+  return { plateStates, openBarrierIds, activeObstacles, mirrors };
 }

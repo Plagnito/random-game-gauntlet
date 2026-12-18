@@ -1,7 +1,10 @@
 import { SaveData, StageRecord } from './types';
 
-const STORAGE_KEY = 'umbra_save_v1';
-
+/**
+ * Strictly in-memory session state.
+ * Per Random.plagnito.com standalone sandbox rules, this app uses
+ * NO localStorage, IndexedDB, cookies, or persistent device storage.
+ */
 export function defaultSaveData(): SaveData {
   return {
     unlockedStage: 1,
@@ -10,34 +13,25 @@ export function defaultSaveData(): SaveData {
     volume: 0.65,
     reducedMotion:
       typeof window !== 'undefined' &&
-      window.matchMedia?.('(prefers-reduced-motion: reduce)').matches,
+      Boolean(window.matchMedia?.('(prefers-reduced-motion: reduce)').matches),
     lastStage: 1,
   };
 }
 
+let sessionSave: SaveData = defaultSaveData();
+
 export function loadSaveData(): SaveData {
-  if (typeof window === 'undefined') return defaultSaveData();
-  try {
-    const raw = window.localStorage.getItem(STORAGE_KEY);
-    if (!raw) return defaultSaveData();
-    const parsed = JSON.parse(raw) as Partial<SaveData>;
-    return {
-      ...defaultSaveData(),
-      ...parsed,
-      records: parsed.records ?? {},
-    };
-  } catch {
-    return defaultSaveData();
-  }
+  return {
+    ...sessionSave,
+    records: { ...sessionSave.records },
+  };
 }
 
 export function persistSaveData(data: SaveData): void {
-  if (typeof window === 'undefined') return;
-  try {
-    window.localStorage.setItem(STORAGE_KEY, JSON.stringify(data));
-  } catch {
-    // Ignore storage quota / privacy mode failures
-  }
+  sessionSave = {
+    ...data,
+    records: { ...data.records },
+  };
 }
 
 export function getStageRecord(save: SaveData, stageId: number): StageRecord {

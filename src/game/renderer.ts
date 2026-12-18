@@ -37,6 +37,8 @@ export interface RenderState {
   shake: number;
   reducedMotion: boolean;
   stageTitle?: string;
+  bounds?: { halfW: number; halfH: number };
+  witnessPath?: Array<{ x: number; y: number; kind: 'move' | 'rotate' | 'push' }>;
 }
 
 export interface ViewportTransform {
@@ -285,30 +287,35 @@ export class GameRenderer {
     this.drawSundialRing(ctx, state);
 
     // 3. Recessed outer stone plinth border casting soft drop onto surround
+    const courtHW = state.bounds?.halfW ?? WORLD.HALF_W;
+    const courtHH = state.bounds?.halfH ?? WORLD.HALF_H;
+    const courtW = courtHW * 2;
+    const courtH = courtHH * 2;
+
     ctx.save();
     ctx.shadowColor = 'rgba(4, 10, 18, 0.65)';
     ctx.shadowBlur = 32;
     ctx.shadowOffsetY = 14;
     ctx.fillStyle = '#332C24';
     ctx.beginPath();
-    ctx.roundRect(-WORLD.HALF_W - 16, -WORLD.HALF_H - 16, WORLD.WIDTH + 32, WORLD.HEIGHT + 32, 10);
+    ctx.roundRect(-courtHW - 16, -courtHH - 16, courtW + 32, courtH + 32, 10);
     ctx.fill();
     ctx.restore();
 
     // Stone bezel frame
-    const frameGrad = ctx.createLinearGradient(-WORLD.HALF_W, -WORLD.HALF_H, WORLD.HALF_W, WORLD.HALF_H);
+    const frameGrad = ctx.createLinearGradient(-courtHW, -courtHH, courtHW, courtHH);
     frameGrad.addColorStop(0, '#9E8561');
     frameGrad.addColorStop(0.5, '#6C5941');
     frameGrad.addColorStop(1, '#4C3D2B');
     ctx.fillStyle = frameGrad;
     ctx.beginPath();
-    ctx.roundRect(-WORLD.HALF_W - 12, -WORLD.HALF_H - 12, WORLD.WIDTH + 24, WORLD.HEIGHT + 24, 6);
+    ctx.roundRect(-courtHW - 12, -courtHH - 12, courtW + 24, courtH + 24, 6);
     ctx.fill();
 
     // 4. Courtyard sunlit stone floor
     ctx.save();
     ctx.beginPath();
-    ctx.rect(-WORLD.HALF_W, -WORLD.HALF_H, WORLD.WIDTH, WORLD.HEIGHT);
+    ctx.rect(-courtHW, -courtHH, courtW, courtH);
     ctx.clip();
 
     ctx.drawImage(this.floorCanvas, -WORLD.HALF_W, -WORLD.HALF_H);
@@ -316,19 +323,27 @@ export class GameRenderer {
     // Subtle directional golden sunlight wash aligned to current sun angle
     const sunDir = getSunRayDir(state.sunAngle);
     const sunWash = ctx.createLinearGradient(
-      -sunDir.x * WORLD.HALF_W,
-      -sunDir.y * WORLD.HALF_H,
-      sunDir.x * WORLD.HALF_W,
-      sunDir.y * WORLD.HALF_H,
+      -sunDir.x * courtHW,
+      -sunDir.y * courtHH,
+      sunDir.x * courtHW,
+      sunDir.y * courtHH,
     );
     sunWash.addColorStop(0, 'rgba(255, 232, 174, 0.28)');
     sunWash.addColorStop(0.55, 'rgba(255, 224, 150, 0.06)');
     sunWash.addColorStop(1, 'rgba(180, 146, 98, 0.06)');
     ctx.fillStyle = sunWash;
-    ctx.fillRect(-WORLD.HALF_W, -WORLD.HALF_H, WORLD.WIDTH, WORLD.HEIGHT);
+    ctx.fillRect(-courtHW, -courtHH, courtW, courtH);
 
     // 5. UNIFIED CAST SHADOW PASS (prevents double-darkening overlap!)
     this.renderUnifiedShadows(ctx, state);
+
+    // 5b. Recessed bronze floor tracks for tracked movable plinths
+    this.drawPlinthTracks(ctx, state.obstacles);
+
+    // 5c. Optional witness route preview (strictly off by default)
+    if (state.witnessPath && state.witnessPath.length > 1) {
+      this.drawWitnessPath(ctx, state.witnessPath);
+    }
 
     // 6. Diegetic floor hints (clean etched typography on stone)
     if (state.phase === 'PLAYING') {
@@ -349,9 +364,12 @@ export class GameRenderer {
       this.drawPlayerUnderlay(ctx, state);
     }
 
-    // 11. Sentinels (sight wedges drawn beneath obstacles/bodies)
+    // 11. Sentinels (sight wedges + live thermal lock beam for active watch posts)
     for (const sen of state.sentinels) {
       this.drawSentinelSight(ctx, sen, state.time);
+      if (sen.stationary && sen.alerted && !sen.inShadow && state.phase === 'PLAYING') {
+        this.drawWatchLockBeam(ctx, sen, state.player, state.time);
+      }
     }
 
     // 12. Depth-sorted 2.5D actors & masonry (by Y coordinate for clean overlaps)
@@ -401,7 +419,7 @@ export class GameRenderer {
     // Thin inner brass trim border around courtyard
     ctx.strokeStyle = 'rgba(200, 154, 71, 0.52)';
     ctx.lineWidth = 1.5;
-    ctx.strokeRect(-WORLD.HALF_W - 0.75, -WORLD.HALF_H - 0.75, WORLD.WIDTH + 1.5, WORLD.HEIGHT + 1.5);
+    ctx.strokeRect(-courtHW - 0.75, -courtHH - 0.75, courtW + 1.5, courtH + 1.5);
 
     ctx.restore(); // end world transform
 
@@ -1069,6 +1087,26 @@ export class GameRenderer {
 
   private drawSentinelSight(ctx: CanvasRenderingContext2D, sen: SentinelState, time: number): void {
     if (sen.freezeBlend > 0.7) return;
+    if (sen.stationary) {
+      // Stationary watch post renders a crisp radial watch ring showing its exact sight range
+      const alpha = (1 - sen.freezeBlend) * (sen.alerted ? 0.28 : 0.14);
+      ctx.save();
+      ctx.translate(sen.x, sen.y);
+      ctx.fillStyle = `rgba(217, 98, 59, ${(alpha * 0.42).toFixed(3)})`;
+      ctx.beginPath();
+      ctx.arc(0, 0, sen.sightRange, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.strokeStyle = `rgba(242, 160, 92, ${alpha.toFixed(3)})`;
+      ctx.lineWidth = 1.25;
+      ctx.setLineDash([7, 7]);
+      ctx.beginPath();
+      ctx.arc(0, 0, sen.sightRange, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.setLineDash([]);
+      ctx.restore();
+      return;
+    }
+
     const alpha = (1 - sen.freezeBlend) * (sen.alerted ? 0.22 : 0.11);
     ctx.save();
     ctx.translate(sen.x, sen.y);
@@ -1092,6 +1130,98 @@ export class GameRenderer {
       ctx.beginPath();
       ctx.arc(0, 0, sen.radius + 6, -cone, cone);
       ctx.stroke();
+    }
+    ctx.restore();
+  }
+
+  private drawWatchLockBeam(
+    ctx: CanvasRenderingContext2D,
+    sen: SentinelState,
+    player: PlayerState,
+    time: number,
+  ): void {
+    ctx.save();
+    ctx.strokeStyle = `rgba(255, 118, 72, ${(0.65 + Math.sin(time * 18) * 0.2).toFixed(2)})`;
+    ctx.lineWidth = 4;
+    ctx.beginPath();
+    ctx.moveTo(sen.x, sen.y);
+    ctx.lineTo(player.x, player.y);
+    ctx.stroke();
+
+    ctx.strokeStyle = 'rgba(255, 240, 210, 0.85)';
+    ctx.lineWidth = 1.5;
+    ctx.beginPath();
+    ctx.moveTo(sen.x, sen.y);
+    ctx.lineTo(player.x, player.y);
+    ctx.stroke();
+    ctx.restore();
+  }
+
+  private drawPlinthTracks(ctx: CanvasRenderingContext2D, obstacles: RectObstacle[]): void {
+    for (const obs of obstacles) {
+      if (!obs.track) continue;
+      const t = obs.track;
+      ctx.save();
+      ctx.strokeStyle = 'rgba(54, 38, 22, 0.55)';
+      ctx.lineWidth = 12;
+      ctx.lineCap = 'round';
+      ctx.beginPath();
+      if (t.axis === 'x') {
+        ctx.moveTo(t.min, obs.y);
+        ctx.lineTo(t.max, obs.y);
+      } else {
+        ctx.moveTo(obs.x, t.min);
+        ctx.lineTo(obs.x, t.max);
+      }
+      ctx.stroke();
+
+      ctx.strokeStyle = 'rgba(220, 178, 102, 0.55)';
+      ctx.lineWidth = 2;
+      ctx.setLineDash([4, 6]);
+      ctx.stroke();
+      ctx.setLineDash([]);
+
+      // Stop rivets
+      ctx.fillStyle = '#E6C27C';
+      for (const s of t.stops) {
+        const sx = t.axis === 'x' ? s : obs.x;
+        const sy = t.axis === 'y' ? s : obs.y;
+        ctx.beginPath();
+        ctx.arc(sx, sy, 3.2, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      ctx.restore();
+    }
+  }
+
+  private drawWitnessPath(
+    ctx: CanvasRenderingContext2D,
+    steps: Array<{ x: number; y: number; kind: 'move' | 'rotate' | 'push' }>,
+  ): void {
+    ctx.save();
+    ctx.strokeStyle = 'rgba(110, 240, 226, 0.68)';
+    ctx.lineWidth = 2.4;
+    ctx.setLineDash([6, 6]);
+    ctx.beginPath();
+    steps.forEach((pt, idx) => {
+      if (idx === 0) ctx.moveTo(pt.x, pt.y);
+      else ctx.lineTo(pt.x, pt.y);
+    });
+    ctx.stroke();
+    ctx.setLineDash([]);
+
+    for (const pt of steps) {
+      if (pt.kind === 'rotate') {
+        ctx.fillStyle = '#F2C15A';
+        ctx.beginPath();
+        ctx.arc(pt.x, pt.y, 4.5, 0, Math.PI * 2);
+        ctx.fill();
+      } else if (pt.kind === 'push') {
+        ctx.fillStyle = '#FF9C78';
+        ctx.beginPath();
+        ctx.rect(pt.x - 4, pt.y - 4, 8, 8);
+        ctx.fill();
+      }
     }
     ctx.restore();
   }

@@ -3,14 +3,24 @@ export type GamePhase =
   | 'PLAYING'
   | 'PAUSED'
   | 'STAGE_CLEAR'
+  | 'ARCHITECT_CLEAR'
   | 'GAME_OVER'
   | 'VICTORY';
 
-export type GameMode = 'STANDARD' | 'SOLAR_TIDE';
+export type GameMode = 'STANDARD' | 'SOLAR_TIDE' | 'ARCHITECT' | 'COOP_2P' | 'VERSUS_2P';
+
+export type CameraMode = 'OBLIQUE' | 'TOPDOWN';
 
 export interface Vec2 {
   x: number;
   y: number;
+}
+
+export interface PlinthTrack {
+  axis: 'x' | 'y';
+  min: number; // center coord min
+  max: number; // center coord max
+  stops: number[]; // canonical discrete center positions along axis
 }
 
 export interface RectObstacle {
@@ -19,9 +29,25 @@ export interface RectObstacle {
   y: number; // center y
   w: number;
   h: number;
-  height: number; // visual extrusion height for 2.5D bevel
-  kind: 'pillar' | 'wall' | 'plinth';
+  height: number; // visual extrusion height in 3D / 2.5D bevel
+  kind: 'pillar' | 'wall' | 'plinth' | 'barrier';
   movable?: boolean;
+  track?: PlinthTrack;
+  startsOpen?: boolean; // for kind: 'barrier'
+}
+
+export interface PlateDef {
+  id: string;
+  x: number;
+  y: number;
+  radius?: number; // default 24
+  kind: 'sun_plate' | 'shade_plate';
+  targetBarrierId: string;
+}
+
+export interface PlateState extends PlateDef {
+  radius: number;
+  active: boolean;
 }
 
 export interface MirrorDef {
@@ -30,6 +56,8 @@ export interface MirrorDef {
   y: number;
   beamAngle: number; // radians, direction beam fires
   width?: number; // beam width (default 38)
+  rotatable?: boolean;
+  rotationStep?: number; // radians per interaction (default Math.PI / 2)
 }
 
 export interface MirrorState extends MirrorDef {
@@ -37,6 +65,7 @@ export interface MirrorState extends MirrorDef {
   beamEnd: Vec2;
   beamLength: number;
   blockedBy?: string;
+  relayedFrom?: string;
 }
 
 export interface SentinelDef {
@@ -46,6 +75,7 @@ export interface SentinelDef {
   patrol?: Vec2[];
   speed?: number;
   sightRange?: number;
+  stationary?: boolean; // Fixed watch-post sentinel (used in Infinite Architect)
 }
 
 export interface SentinelState {
@@ -60,6 +90,7 @@ export interface SentinelState {
   patrolIndex: number;
   speed: number;
   sightRange: number;
+  stationary: boolean;
   inShadow: boolean;
   alerted: boolean;
   freezeBlend: number; // 0 = active sunlit, 1 = fully frozen shaded
@@ -88,6 +119,11 @@ export interface HintDef {
   condition?: 'always' | 'beforeSunRotate' | 'beforeChime' | 'nearPlinth';
 }
 
+export interface CourtyardBounds {
+  halfW: number;
+  halfH: number;
+}
+
 export interface LevelDef {
   id: number;
   roman: string;
@@ -104,7 +140,31 @@ export interface LevelDef {
   mirrors: MirrorDef[];
   sentinels: SentinelDef[];
   collectibles: CollectibleDef[];
+  plates?: PlateDef[];
+  sunTurnBudget?: number; // optional discrete 30° sun turn limit
   hints: HintDef[];
+  bounds?: CourtyardBounds; // Optional smaller inner courtyard bounds for procedural variety
+  architectMeta?: {
+    seed: string;
+    difficulty: 'DUSK' | 'ECLIPSE' | 'OBSIDIAN';
+    archetype: string;
+    score: number;
+    minSteps: number;
+    minSunTurns: number;
+    peakHeat: number;
+    statesExplored: number;
+    witnessVerified: boolean;
+    reasons: string[];
+    witnessActions?: Array<{
+      kind: 'move' | 'rotate' | 'push';
+      dx?: number;
+      dy?: number;
+      sunDir?: number;
+      toX: number;
+      toY: number;
+      sunAngle: number;
+    }>;
+  };
 }
 
 export interface PlayerState {
@@ -191,6 +251,32 @@ export interface HudSnapshot {
   totalSentinels: number;
   activeMirrors: number;
   totalMirrors: number;
+  cameraMode: CameraMode;
+  cameraYawDeg: number;
+  canUndo: boolean;
+  sunTurnBudget: number | null;
+  sunTurnsRemaining: number | null;
+  platesActive: number;
+  platesTotal: number;
+  hasRotatableMirrors: boolean;
+  nearRotatableMirror: boolean;
+  witnessGhostStep: number;
+  witnessGhostTotal: number;
+  versus?: {
+    p1Wins: number;
+    p2Wins: number;
+    bestOf: 3 | 5;
+    matchWinner: 'P1' | 'P2' | null;
+    flareActive: boolean;
+    flareTimer: number;
+    flareCooldown: number;
+    flareCooldownMax: number;
+    cloakActive: boolean;
+    cloakTimer: number;
+    cloakCooldown: number;
+    cloakCooldownMax: number;
+    lastWinner: 'P1' | 'P2' | null;
+  };
   failReason?: 'sun' | 'mirror' | 'sentinel';
   stageSummary?: {
     time: number;
@@ -204,6 +290,44 @@ export interface HudSnapshot {
     sunRotatedDeg: number;
     isNewBestTime: boolean;
   };
+  architect?: {
+    seed: string;
+    difficulty: 'DUSK' | 'ECLIPSE' | 'OBSIDIAN';
+    archetype: string;
+    score: number;
+    minSteps: number;
+    minSunTurns: number;
+    peakHeat: number;
+    statesExplored: number;
+    witnessVerified: boolean;
+    reasons: string[];
+    attempts: number;
+    generationMs: number;
+    showHintPath: boolean;
+  };
+  architectSummary?: {
+    seed: string;
+    difficulty: 'DUSK' | 'ECLIPSE' | 'OBSIDIAN';
+    archetype: string;
+    time: number;
+    parTime: number;
+    sunRotatedDeg: number;
+    motesCollected: number;
+    motesTotal: number;
+    challengeScore: number;
+    minSteps: number;
+    minSunTurns: number;
+    difficultyScore: number;
+    witnessVerified: boolean;
+    reasons: string[];
+  };
+  architectStats?: {
+    completed: number;
+    bestScore: number;
+    byDifficulty: Record<'DUSK' | 'ECLIPSE' | 'OBSIDIAN', number>;
+    recentSeeds: Array<{ seed: string; difficulty: 'DUSK' | 'ECLIPSE' | 'OBSIDIAN'; archetype: string; time: number }>;
+  };
+  generationError?: string;
   save: SaveData;
 }
 
