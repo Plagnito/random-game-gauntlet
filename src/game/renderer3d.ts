@@ -57,6 +57,8 @@ export interface RenderState3D {
   cameraYaw: number;
   witnessPath?: Array<{ x: number; y: number; kind: 'move' | 'rotate' | 'push' }>;
   witnessGhostPos?: Vec2 | null;
+  /** le fantôme : une silhouette, sans ombre ni collision */
+  rivalPos?: Vec2 | null;
   levelKey: string;
 }
 
@@ -440,6 +442,8 @@ export class GameRenderer3D {
   private trailGhosts: THREE.Mesh[] = [];
   private sunbeamGroup = new THREE.Group();
   private witnessGhostMesh!: THREE.Mesh;
+  private rivalGroup = new THREE.Group();
+  private rivalMat!: THREE.MeshBasicMaterial;
   private cloakDomeMesh!: THREE.Mesh;
 
   // Reusable scratch objects (zero per-frame allocations)
@@ -619,6 +623,22 @@ export class GameRenderer3D {
     );
     this.witnessGhostMesh.visible = false;
     this.scene.add(this.witnessGhostMesh);
+
+    // Fantôme : violet pâle, une teinte que rien d'autre ne porte dans la cour. Aucune ombre, pas même au contact.
+    this.rivalMat = new THREE.MeshBasicMaterial({ transparent: true, depthWrite: false });
+    this.rivalMat.depthTest = false; // visible à travers les piliers : c'est un fantôme
+    this.rivalMat.color.setRGB(1.5, 1.05, 3.4);
+    const body = new THREE.Mesh(new THREE.CylinderGeometry(0.15, 0.27, 0.56, 12), this.rivalMat);
+    body.position.y = 0.28;
+    const head = new THREE.Mesh(new THREE.SphereGeometry(0.13, 12, 10), this.rivalMat);
+    head.position.y = 0.7;
+    const ring = new THREE.Mesh(new THREE.RingGeometry(0.3, 0.38, 28), this.rivalMat);
+    ring.rotation.x = -Math.PI / 2;
+    ring.position.y = 0.03;
+    this.rivalGroup.add(body, head, ring);
+    for (const m of this.rivalGroup.children) m.renderOrder = 20;
+    this.rivalGroup.visible = false;
+    this.scene.add(this.rivalGroup);
 
     // Dash afterimage ghost pool
     const trailGeo = new THREE.CylinderGeometry(0.14, 0.24, 0.5, 8);
@@ -2179,6 +2199,15 @@ export class GameRenderer3D {
     }
 
     // 10b. Step-by-step Witness Ghost silhouette (Infinite Architect)
+    const rival = state.rivalPos;
+    this.rivalGroup.visible = Boolean(rival);
+    if (rival) {
+      this.rivalGroup.position.set(rival.x * S, 0, rival.y * S);
+      // S'efface quand il passe sur le personnage, pour ne jamais le cacher.
+      const near = Math.hypot(rival.x - p.x, rival.y - p.y);
+      this.rivalMat.opacity = 0.1 + 0.55 * Math.min(1, near / 60);
+    }
+
     if (state.witnessGhostPos && state.phase === 'PLAYING') {
       this.witnessGhostMesh.visible = true;
       this.witnessGhostMesh.position.set(
@@ -2256,6 +2285,7 @@ export class GameRenderer3D {
     for (const m of this.shadowMeshes) m.geometry.dispose();
     this.shadowMeshes.length = 0;
 
+    this.clearGroup(this.rivalGroup);
     if (this.witnessGhostMesh) {
       this.witnessGhostMesh.geometry.dispose();
       (this.witnessGhostMesh.material as THREE.Material).dispose();

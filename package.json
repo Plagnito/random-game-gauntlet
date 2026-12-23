@@ -8,10 +8,11 @@
     "build": "vite build",
     "preview": "vite preview --host 0.0.0.0 --port 3000",
     "lint": "tsc --noEmit",
-    "test": "npm run test:texts && npm run test:geometry && npm run test:sim && npm run test:quality && npm run test:architect",
+    "test": "npm run test:texts && npm run test:geometry && npm run test:sim && npm run test:quality && npm run test:ghost && npm run test:architect",
     "test:texts": "tsx src/i18n.check.ts",
     "test:sim": "tsx src/game/sim.check.ts",
     "test:quality": "tsx src/game/quality.check.ts",
+    "test:ghost": "tsx src/game/ghost.check.ts",
     "test:geometry": "tsx src/game/geometry.check.ts",
     "test:architect": "tsx src/game/architect/architect.check.ts"
   },

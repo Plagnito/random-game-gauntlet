@@ -32,6 +32,7 @@ export const TEXTS = {
   'title.stages': ['Stages', 'Niveaux'],
   'title.courtyards': ['{n} courtyards', '{n} cours'],
   'title.offline': ['Runs entirely on your device', 'Tout se passe sur ton appareil'],
+  'title.hosted': ['Only ranked runs of the daily courtyard are sent', 'Seules les parties classées du jour sont envoyées'],
   'title.crowns': ['{a}/{b} crowns', '{a}/{b} couronnes'],
   'title.soundOn': ['Sound on', 'Son activé'],
   'title.soundOff': ['Sound off', 'Son coupé'],
@@ -123,7 +124,19 @@ export const TEXTS = {
   'reason.mirrors': ['{n} mirror put out by a shadow|{n} mirrors put out by a shadow', '{n} miroir éteint par une ombre|{n} miroirs éteints par une ombre'],
   'reason.sentinels': ['{n} sentinel frozen in the shade|{n} sentinels frozen in the shade', '{n} sentinelle figée à l’ombre|{n} sentinelles figées à l’ombre'],
 
+  // --- Fantôme
+  'ghost.label': ['Ghost', 'Fantôme'],
+  'ghost.on': ['On', 'Affiché'],
+  'ghost.off': ['Off', 'Masqué'],
+  'ghost.mine': ['Ghost: your best, {time}', 'Fantôme : ton meilleur, {time}'],
+  'ghost.other': ['Ghost: {name}, {time}', 'Fantôme : {name}, {time}'],
+
   // --- Classement du jour (version hébergée)
+  'board.race': ['Race the ghost of {name}', 'Courir contre le fantôme de {name}'],
+  'board.spoiler': ['A ghost shows the way through. You have not finished today’s courtyard yet.', 'Un fantôme montre le chemin. Tu n’as pas encore fini la cour du jour.'],
+  'board.spoilerYes': ['Show it anyway', 'Le voir quand même'],
+  'board.spoilerNo': ['Finish it first', 'La finir d’abord'],
+  'board.ghostMissing': ['This ghost cannot be loaded.', 'Ce fantôme ne peut pas être chargé.'],
   'board.title': ['Today’s ranking', 'Classement du jour'],
   'board.open': ['Ranking', 'Classement'],
   'board.rule': ['One best time per player. The server replays every run.', 'Un seul meilleur temps par joueur. Le serveur rejoue chaque partie.'],
