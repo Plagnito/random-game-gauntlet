@@ -58,6 +58,7 @@ npm run test:texts       # Every text exists in both languages, nothing hard-cod
 npm run test:geometry    # Analytical shadow, mirror relay, plate/barrier & 9-stage checks
 npm run test:sim         # Fixed-step simulation: same game at 30/60/165 fps, exact replay, input validation
 npm run test:quality     # Automatic graphics level: goes down when slow, ignores hiccups and capped screens
+npm run test:ghost       # The ghost follows a recorded run step for step
 npm run test:architect   # Determinism, daily seed, solver, plate/barrier & 600-seed stress benchmark
 ```
 
@@ -74,3 +75,7 @@ The game logic lives in `src/game/sim.ts` and advances by fixed steps of 1/120 s
 ### Hosted version
 
 `node tools/deployer.mjs --atlas <Atlas checkout>` builds the version served at plagnito.com/umbra, with a daily ranking. The browser sends the inputs of the run, never a time; the server replays them with `src/game/sim.ts` (bundled from `src/server/worker.ts`) and keeps the time it finds. The ranking lives in `src/hosted/` and is compiled out of the standalone build, which makes no network request and stores nothing.
+
+### Ghost
+
+`src/game/ghost.ts` replays an earlier run next to the current one, in its own simulation: it casts no shadow and touches nothing. Standalone, it is your best run of the visit; hosted, the leader of the day or any ranked player, offered only once you have finished the courtyard yourself. It turned its own sun, so it may walk where your sun shines.

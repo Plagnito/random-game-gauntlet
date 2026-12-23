@@ -29,6 +29,7 @@ import {
 import { DAILY_DIFFICULTY, DifficultyFamily, getDailySeed } from './game/architect';
 import { UmbraEngine } from './game/engine';
 import { BoardList, BoardPanel, SentLine, useDailyBoard } from './hosted/Board';
+import type { BoardRow } from './hosted/api';
 import { LEVELS } from './game/levels';
 import { getStageRecord, totalStarsEarned } from './game/storage';
 import { GameMode, HudSnapshot } from './game/types';
@@ -101,6 +102,12 @@ export default function App() {
 
   // `__HOSTED__` ne change jamais dans une version donnée : l'ordre des hooks est stable.
   const daily = __HOSTED__ ? useDailyBoard(engineRef.current, hud) : null;
+
+  const raceGhost = async (row: BoardRow): Promise<boolean> => {
+    if (!(await daily?.choose(row))) return false;
+    void handleLaunchDaily();
+    return true;
+  };
 
   const handleLaunchDaily = async () => {
     // Le jour est celui du serveur quand il répond : l'horloge de l'appareil peut être fausse.
@@ -336,6 +343,15 @@ export default function App() {
       )}
 
       {/* Conseils du niveau */}
+      {hud && isPlaying && hud.ghost.track && (
+        <p className="pointer-events-none fixed left-4 top-16 z-10 flex items-center gap-1.5 rounded bg-[#0F1721]/70 px-2 py-1 text-[11px] text-[#D5C9FF] sm:left-6">
+          <span className="h-2 w-2 rounded-full bg-[#B9A4FF]" aria-hidden="true" />
+          {hud.ghost.track.name === null
+            ? t('ghost.mine', { time: seconds(lang, hud.ghost.track.seconds, 2) })
+            : t('ghost.other', { name: hud.ghost.track.name, time: seconds(lang, hud.ghost.track.seconds, 2) })}
+        </p>
+      )}
+
       {hud && isPlaying && hud.hints.length > 0 && (showControls || isTouch) && (
         <div className="pointer-events-none absolute inset-x-0 top-16 z-10 flex flex-wrap items-start justify-center gap-2 px-4">
           {hud.hints.map((id, i) => (
@@ -695,7 +711,7 @@ export default function App() {
             <div className="mt-6 flex flex-wrap items-center justify-center gap-2.5 text-xs text-[#C2D1DF]">
               <span>{t('title.courtyards', { n: LEVELS.length })}</span>
               <span aria-hidden="true">·</span>
-              <span>{t('title.offline')}</span>
+              <span>{t(__HOSTED__ ? 'title.hosted' : 'title.offline')}</span>
               <span aria-hidden="true">·</span>
               <span className="font-mono-tabular">
                 {t('title.crowns', { a: totalStars, b: maxStars })}
@@ -854,7 +870,7 @@ export default function App() {
       )}
 
       {__HOSTED__ && showBoard && daily && (
-        <BoardPanel board={daily.board} lang={lang} t={t} onClose={() => setShowBoard(false)} onPlay={() => void handleLaunchDaily()} />
+        <BoardPanel board={daily.board} lang={lang} t={t} solved={daily.solved} onRace={raceGhost} onClose={() => setShowBoard(false)} onPlay={() => void handleLaunchDaily()} />
       )}
 
       {/* STAGE SELECTOR */}
@@ -1040,6 +1056,17 @@ export default function App() {
                     </button>
                   ))}
                 </div>
+              </div>
+              <div className="flex items-center justify-between gap-4">
+                <span className="text-[#D4DFEA]">{t('ghost.label')}</span>
+                <button
+                  type="button"
+                  aria-pressed={hud.ghost.on}
+                  onClick={() => engineRef.current?.setGhost(!hud.ghost.on)}
+                  className="font-medium text-[#75EBE0] hover:underline"
+                >
+                  {t(hud.ghost.on ? 'ghost.on' : 'ghost.off')}
+                </button>
               </div>
               <div className="flex items-center justify-between gap-4">
                 <span className="text-[#D4DFEA]">{t('pause.language')}</span>
@@ -1233,7 +1260,7 @@ export default function App() {
             {__HOSTED__ && hud.run.daily && daily?.board && (
               <div className="mt-4 space-y-2">
                 <SentLine sent={daily.sent} signedIn={daily.board.signedIn} lang={lang} t={t} />
-                <BoardList board={daily.board} lang={lang} t={t} />
+                <BoardList board={daily.board} lang={lang} t={t} solved={daily.solved} onRace={raceGhost} />
               </div>
             )}
 

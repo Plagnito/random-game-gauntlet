@@ -9,6 +9,7 @@ import {
 } from './architect';
 import { requestCourtyard } from './architect/request';
 import { SimClock } from './clock';
+import { GhostRun, GhostTrack } from './ghost';
 import { angleDiff, clamp, dist, evaluateLightExposure, evaluatePlatesAndBarriers, normalizeAngle, SOLAR_RULES } from './geometry';
 import { LEVELS } from './levels';
 import { Quality } from './renderFx';
@@ -72,6 +73,10 @@ export class UmbraEngine {
   private generationError?: HudSnapshot['generationError'];
   private generating = false;
   private dailyDay = '';
+  // Fantômes de la visite : le meilleur essai de chaque cour, et un adversaire choisi pour la cour du jour.
+  private bestRuns = new Map<string, GhostTrack>();
+  private rival: { day: string; track: GhostTrack } | null = null;
+  private ghost: { run: GhostRun; track: GhostTrack } | null = null;
   private generation = 0;
   private disposed = false;
   private architectStats = {
@@ -155,6 +160,7 @@ export class UmbraEngine {
     this.trail = [];
     this.sentMove = '0,0';
     this.sentRotate = 0;
+    this.startGhost();
     this.witnessGhostStep = -1;
     this.cameraYaw = 0;
     this.stageSummary = undefined;
@@ -164,6 +170,47 @@ export class UmbraEngine {
     this.shake = 0;
     if (resetProgressFlags) this.showHintPath = false;
     this.sendHeld(performance.now());
+  }
+
+  /** Le jour de la cour du jour, si c'est elle qu'on joue. */
+  private playedDay(): string | null {
+    const gen = this.mode === 'ARCHITECT' ? this.architectResult : undefined;
+    return gen && this.dailyDay && gen.seed === getDailySeed(this.dailyDay) && gen.difficulty === DAILY_DIFFICULTY ? this.dailyDay : null;
+  }
+
+  /** Ce qui distingue une cour d'une autre pour comparer deux essais ; null à deux. */
+  private runKey(): string | null {
+    if (this.isTwoPlayer()) return null;
+    const gen = this.mode === 'ARCHITECT' ? this.architectResult : undefined;
+    return gen ? `${gen.difficulty} ${gen.seed}` : `${this.mode} ${this.level.id}`;
+  }
+
+  private startGhost(): void {
+    const key = this.runKey();
+    const day = this.playedDay();
+    const track = key === null ? undefined : day && this.rival?.day === day ? this.rival.track : this.bestRuns.get(key);
+    this.ghost = track && this.save.ghost ? { track, run: new GhostRun(this.level, track.recording, this.mode) } : null;
+  }
+
+  private keepBestRun(): void {
+    const key = this.runKey();
+    const best = key === null ? undefined : this.bestRuns.get(key);
+    if (key !== null && (!best || this.sim.elapsed < best.seconds)) {
+      this.bestRuns.set(key, { name: null, seconds: this.sim.elapsed, recording: this.getRecording() });
+    }
+  }
+
+  /** Éteindre agit tout de suite ; allumé en pleine partie, le fantôme rattrape son retard. */
+  public setGhost(on: boolean): void {
+    this.save.ghost = on;
+    persistSaveData(this.save);
+    this.startGhost();
+    this.emitSnapshot(true);
+  }
+
+  /** L'adversaire de la cour du jour, dès le prochain départ ; null : son propre meilleur essai. */
+  public setRival(day: string, track: GhostTrack | null): void {
+    this.rival = track && { day, track };
   }
 
   /** L'enregistrement de la partie en cours, ou de celle qui vient de finir. */
@@ -1017,6 +1064,7 @@ export class UmbraEngine {
   }
 
   private completeStage(): void {
+    this.keepBestRun();
     this.sound.playStageClear();
     this.spawnBurst(this.level.gate.x, this.level.gate.y, '#7DF5E8', 24);
 
@@ -1235,6 +1283,7 @@ export class UmbraEngine {
             ]
           : undefined,
       witnessGhostPos,
+      rivalPos: this.phase === 'PLAYING' || this.phase === 'PAUSED' ? (this.ghost?.run.at(sim.tick, k) ?? null) : null,
     });
   }
 
@@ -1348,8 +1397,9 @@ export class UmbraEngine {
       quality: { choice: this.save.quality, tier: this.renderer.getTier() },
       run: {
         id: this.levelGenCounter,
-        daily: this.mode === 'ARCHITECT' && this.dailyDay && this.architectResult?.seed === getDailySeed(this.dailyDay) && this.architectResult.difficulty === DAILY_DIFFICULTY ? this.dailyDay : null,
+        daily: this.playedDay(),
       },
+      ghost: { on: this.save.ghost, track: this.ghost && { name: this.ghost.track.name, seconds: this.ghost.track.seconds } },
       generating: this.generating,
       generationError: this.generationError,
       hints: this.phase === 'PLAYING' ? this.activeHints() : [],

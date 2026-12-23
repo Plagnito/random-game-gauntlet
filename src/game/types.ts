@@ -229,6 +229,7 @@ export interface SaveData {
   volume: number; // 0..1
   reducedMotion: boolean;
   quality: 'auto' | 'high' | 'low';
+  ghost: boolean;
   lastStage: number;
 }
 
@@ -338,6 +339,8 @@ export interface HudSnapshot {
   quality: { choice: 'auto' | 'high' | 'low'; tier: 0 | 1 | 2 };
   /** la partie en cours : son numéro change à chaque départ ; `daily` : le jour, si c'est la cour du jour */
   run: { id: number; daily: string | null };
+  /** le fantôme ; `track` : celui qui court dans la partie en cours */
+  ghost: { on: boolean; track: { name: string | null; seconds: number } | null };
   /** une cour est en construction */
   generating: boolean;
   generationError?: { key: 'error.oldSeed' | 'error.generation'; seed: string };

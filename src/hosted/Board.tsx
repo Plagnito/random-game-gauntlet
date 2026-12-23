@@ -1,9 +1,9 @@
-import { Trophy, X } from 'lucide-react';
+import { Ghost, Trophy, X } from 'lucide-react';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { UmbraEngine } from '../game/engine';
 import { HudSnapshot } from '../game/types';
 import { Lang, seconds, TextKey, TextValues } from '../i18n';
-import { BoardData, loadBoard, openRun, SubmitResult, submitRun } from './api';
+import { BoardData, BoardRow, loadBoard, loadGhost, openRun, SubmitResult, submitRun } from './api';
 
 type T = (key: TextKey, values?: TextValues) => string;
 type Sent = { state: 'none' | 'sending' } | { state: 'done'; result: SubmitResult } | { state: 'error' };
@@ -12,7 +12,10 @@ type Sent = { state: 'none' | 'sending' } | { state: 'done'; result: SubmitResul
  * Ouvre une partie côté serveur à chaque départ de la cour du jour, et envoie l'enregistrement à l'arrivée.
  * Un jeton ne sert qu'une fois : recommencer en demande un autre.
  */
-export function useDailyBoard(engine: UmbraEngine | null, hud: HudSnapshot | null): { board: BoardData | null; sent: Sent; refresh: () => void } {
+export function useDailyBoard(
+  engine: UmbraEngine | null,
+  hud: HudSnapshot | null,
+): { board: BoardData | null; sent: Sent; refresh: () => void; solved: boolean; choose: (row: BoardRow) => Promise<boolean> } {
   const [board, setBoard] = useState<BoardData | null>(null);
   const [sent, setSent] = useState<Sent>({ state: 'none' });
   const token = useRef<Promise<string | undefined>>(Promise.resolve(undefined));
@@ -45,10 +48,54 @@ export function useDailyBoard(engine: UmbraEngine | null, hud: HudSnapshot | nul
       );
   }, [cleared, engine, signedIn, refresh]);
 
-  return { board, sent, refresh };
+  // Le fantôme du jour montre la solution : proposé d'office seulement après une première réussite.
+  const [clearedDay, setClearedDay] = useState('');
+  const chosen = useRef(0);
+  useEffect(() => {
+    if (cleared && hud?.run.daily) setClearedDay(hud.run.daily);
+  }, [cleared, hud?.run.daily]);
+  const solved = Boolean(board && (board.mine || board.day === clearedDay));
+  const day = board?.day;
+  const first = board?.rows[0];
+  const firstId = first?.id;
+  const firstTime = first?.seconds;
+  useEffect(() => {
+    if (!engine || !solved || !day || !first || chosen.current) return;
+    loadGhost(first).then(
+      (track) => {
+        if (!chosen.current) engine.setRival(day, track);
+      },
+      () => undefined,
+    );
+    // Relu quand la première place change de main ou de temps, pas à chaque lecture du classement.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [engine, solved, day, firstId, firstTime]);
+
+  const choose = useCallback(
+    async (row: BoardRow): Promise<boolean> => {
+      if (!engine || !day) return false;
+      try {
+        engine.setRival(day, await loadGhost(row));
+        engine.setGhost(true);
+        chosen.current = row.id;
+        return true;
+      } catch {
+        return false;
+      }
+    },
+    [engine, day],
+  );
+
+  return { board, sent, refresh, solved, choose };
 }
 
-export function BoardList({ board, lang, t }: { board: BoardData; lang: Lang; t: T }) {
+export function BoardList({ board, lang, t, solved, onRace }: { board: BoardData; lang: Lang; t: T; solved: boolean; onRace: (row: BoardRow) => Promise<boolean> }) {
+  const [asked, setAsked] = useState<BoardRow | null>(null);
+  const [missing, setMissing] = useState(false);
+  const race = async (row: BoardRow) => {
+    setAsked(null);
+    setMissing(!(await onRace(row)));
+  };
   const outside = board.mine && !board.rows.some((r) => r.mine) ? board.mine : null;
   return (
     <div className="text-left text-xs">
@@ -64,9 +111,36 @@ export function BoardList({ board, lang, t }: { board: BoardData; lang: Lang; t:
               <span className="font-mono-tabular w-7 shrink-0 text-right text-[#E7B962]">{r.rank}</span>
               <span className="min-w-0 flex-1 truncate">{r.name}</span>
               <span className="font-mono-tabular">{seconds(lang, r.seconds, 2)}</span>
+              <button
+                type="button"
+                aria-label={t('board.race', { name: r.name })}
+                title={t('board.race', { name: r.name })}
+                onClick={() => (solved ? void race(r) : setAsked(r))}
+                className="flex h-7 w-7 shrink-0 items-center justify-center rounded text-[#B9A4FF] hover:bg-white/10"
+              >
+                <Ghost className="h-3.5 w-3.5" />
+              </button>
             </li>
           ))}
         </ol>
+      )}
+      {asked && (
+        <div className="mt-2 rounded border border-[#B9A4FF]/40 bg-[#101822] p-2.5 text-center text-[#D4DFEA]">
+          <p>{t('board.spoiler')}</p>
+          <div className="mt-2 flex justify-center gap-4">
+            <button type="button" onClick={() => void race(asked)} className="font-medium text-[#B9A4FF] hover:underline">
+              {t('board.spoilerYes')}
+            </button>
+            <button type="button" onClick={() => setAsked(null)} className="font-medium text-[#75EBE0] hover:underline">
+              {t('board.spoilerNo')}
+            </button>
+          </div>
+        </div>
+      )}
+      {missing && (
+        <p role="status" className="mt-2 text-center text-[#F2C15A]">
+          {t('board.ghostMissing')}
+        </p>
       )}
       {!board.signedIn && (
         <p className="mt-2 text-center">
@@ -96,7 +170,23 @@ export function SentLine({ sent, signedIn, lang, t }: { sent: Sent; signedIn: bo
   );
 }
 
-export function BoardPanel({ board, lang, t, onClose, onPlay }: { board: BoardData | null; lang: Lang; t: T; onClose: () => void; onPlay: () => void }) {
+export function BoardPanel({
+  board,
+  lang,
+  t,
+  solved,
+  onRace,
+  onClose,
+  onPlay,
+}: {
+  board: BoardData | null;
+  lang: Lang;
+  t: T;
+  solved: boolean;
+  onRace: (row: BoardRow) => Promise<boolean>;
+  onClose: () => void;
+  onPlay: () => void;
+}) {
   return (
     <div className="fixed inset-0 z-30 flex items-center justify-center bg-[#0B121A]/86 p-4">
       <div className="animate-umbra-in w-full max-w-sm rounded-lg border border-[#C89A47]/38 bg-[#15202D] p-6">
@@ -112,7 +202,7 @@ export function BoardPanel({ board, lang, t, onClose, onPlay }: { board: BoardDa
             <X className="h-4 w-4" />
           </button>
         </div>
-        {board ? <BoardList board={board} lang={lang} t={t} /> : <p className="text-center text-xs text-[#9EB2C4]">{t('board.unavailable')}</p>}
+        {board ? <BoardList board={board} lang={lang} t={t} solved={solved} onRace={onRace} /> : <p className="text-center text-xs text-[#9EB2C4]">{t('board.unavailable')}</p>}
         <button type="button" onClick={onPlay} className="mt-5 h-10 w-full rounded-md bg-[#2B9D94] text-sm font-semibold text-[#F4FFFD] transition-colors hover:bg-[#35B2A8]">
           {t('board.play')}
         </button>

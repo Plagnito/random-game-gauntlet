@@ -1,4 +1,5 @@
-import { Recording } from '../game/sim';
+import { isRecording, Recording } from '../game/sim';
+import { GhostTrack } from '../game/ghost';
 
 /** Le classement du jour, tenu par Atlas. Ce dossier n'entre que dans la version hébergée (`__HOSTED__`). */
 export interface BoardRow {
@@ -30,5 +31,11 @@ async function call<T>(path: string, body?: object): Promise<T> {
 }
 
 export const loadBoard = (): Promise<BoardData> => call('/jour');
+/** La partie d'une personne classée aujourd'hui. Vérifiée ici aussi : elle vient d'un autre navigateur. */
+export async function loadGhost(row: BoardRow): Promise<GhostTrack> {
+  const r = await call<{ ok: boolean; recording?: unknown }>(`/fantome/${row.id}`);
+  if (!r.ok || !isRecording(r.recording)) throw new Error('ghost');
+  return { name: row.mine ? null : row.name, seconds: row.seconds, recording: r.recording };
+}
 export const openRun = (): Promise<{ ok: boolean; token?: string; day?: string }> => call('/partie', {});
 export const submitRun = (token: string, recording: Recording): Promise<SubmitResult> => call('/temps', { token, recording });
