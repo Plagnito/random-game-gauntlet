@@ -1,3 +1,4 @@
+import { hypot } from '../detmath';
 import {
   circleOverlapsRect,
   clamp,
@@ -585,7 +586,7 @@ export function solveLevel(level: LevelDef, maxStates = 14000): SolutionWitness 
         // Player must stand on the pushing side adjacent to the plinth!
         const pushX = track.axis === 'x' ? curStop - pushDir * (plinth.w * 0.5 + WORLD.PLAYER_RADIUS + 11) : plinth.x;
         const pushY = track.axis === 'y' ? curStop - pushDir * (plinth.h * 0.5 + WORLD.PLAYER_RADIUS + 11) : plinth.y;
-        const playerDistToPush = Math.hypot(curPt.x - pushX, curPt.y - pushY);
+        const playerDistToPush = hypot(curPt.x - pushX, curPt.y - pushY);
         if (playerDistToPush > GRID_STEP * 0.85) continue;
 
         const nextBaseObs = getBaseObstacles(nextStopIdx);
@@ -806,7 +807,7 @@ export function verifyWitnessReplay(
     if (act.kind === 'move') {
       const tx = px + (act.dx ?? 0) * GRID_STEP;
       const ty = py + (act.dy ?? 0) * GRID_STEP;
-      if (Math.hypot(tx - act.toX, ty - act.toY) > 1.5) {
+      if (hypot(tx - act.toX, ty - act.toY) > 1.5) {
         return { ok: false, error: `Step ${i}: move target mismatch` };
       }
       const slices = 8;

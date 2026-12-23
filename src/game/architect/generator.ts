@@ -1,3 +1,4 @@
+import { sin, cos, hypot } from '../detmath';
 import {
   circleOverlapsRect,
   dist,
@@ -280,8 +281,8 @@ function constructCandidate(
     const phase = rng.range(0, Math.PI * 2);
     for (let i = 0; i < count; i++) {
       const a = phase + (i * Math.PI * 2) / count;
-      const x = Math.round((Math.cos(a) * rx) / 10) * 10;
-      const y = Math.round((Math.sin(a) * ry) / 10) * 10;
+      const x = Math.round((cos(a) * rx) / 10) * 10;
+      const y = Math.round((sin(a) * ry) / 10) * 10;
       obstacles.push({
         id: `ring-${i}`,
         x,
@@ -295,8 +296,8 @@ function constructCandidate(
     if (difficulty === 'OBSIDIAN') {
       sentinels.push({
         id: 's-1',
-        x: Math.round(Math.cos(phase + Math.PI * 0.5) * 95),
-        y: Math.round(Math.sin(phase + Math.PI * 0.5) * 95),
+        x: Math.round(cos(phase + Math.PI * 0.5) * 95),
+        y: Math.round(sin(phase + Math.PI * 0.5) * 95),
         stationary: true,
         sightRange: 170,
         speed: 0,
@@ -407,7 +408,7 @@ function constructCandidate(
   });
 
   // Favor outer starts so routes sweep dramatically across the courtyard
-  const outerShaded = shadedSpots.filter((pt) => Math.hypot(pt.x, pt.y) > 150);
+  const outerShaded = shadedSpots.filter((pt) => hypot(pt.x, pt.y) > 150);
   const startPool = outerShaded.length > 0 ? outerShaded : shadedSpots;
   const playerStart = startPool.length > 0 ? rng.pick(startPool) : { x: -bounds.halfW + 60, y: 0 };
 
