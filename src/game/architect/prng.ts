@@ -20,12 +20,32 @@ export function hashSeed(input: string): number {
 }
 
 /**
+ * Version du générateur, écrite en tête de chaque graine : changer le générateur change les cours, et une
+ * ancienne graine ne doit pas en donner une autre sans prévenir. À augmenter à chaque changement de tracé.
+ */
+export const GENERATOR_VERSION = 2;
+const PREFIX = `U${GENERATOR_VERSION}-`;
+
+/** Graine d'une autre version du générateur : sa cour ne peut plus être retrouvée. */
+export class SeedVersionError extends Error {
+  constructor(public readonly seed: string) {
+    super(`Seed ${seed} belongs to another generator version`);
+  }
+}
+
+/**
  * Normalizes user-entered seeds (trim, uppercase, collapse whitespace)
  * so manual replay is forgiving yet strictly deterministic.
  */
 export function normalizeSeed(raw: string): string {
-  const cleaned = raw.trim().toUpperCase().replace(/[^A-Z0-9-]/g, '');
-  return cleaned.length > 0 ? cleaned.slice(0, 24) : 'ARCH-7K4M-9P2Q';
+  const cleaned = raw.trim().toUpperCase().replace(/[^A-Z0-9-]/g, '').slice(0, 27);
+  if (cleaned.length === 0) return `${PREFIX}ARCH-7K4M-9P2Q`;
+  if (cleaned.startsWith(PREFIX)) return cleaned;
+  // La première version n'écrivait pas de numéro : on la reconnaît à la forme de ses graines.
+  if (/^U\d+-/.test(cleaned) || /^(ARCH-[A-Z0-9]{4}-[A-Z0-9]{4}|DAY-\d{6}-[A-Z0-9]{4})$/.test(cleaned)) {
+    throw new SeedVersionError(cleaned);
+  }
+  return PREFIX + cleaned.slice(0, 24);
 }
 
 /**
@@ -42,24 +62,30 @@ export function createFreshSeed(salt = ''): string {
     state = (Math.imul(state ^ (state >>> 15), 0x85ebca6b) + 0x9e3779b9) >>> 0;
     return ALPHABET[state % ALPHABET.length];
   };
-  return `ARCH-${pick()}${pick()}${pick()}${pick()}-${pick()}${pick()}${pick()}${pick()}`;
+  return `${PREFIX}ARCH-${pick()}${pick()}${pick()}${pick()}-${pick()}${pick()}${pick()}${pick()}`;
 }
 
-/**
- * Computes a deterministic Daily Courtyard seed purely from the local calendar date.
- * Same day yields the same courtyard everywhere — zero backend or storage required.
- */
-export function getDailySeed(date = new Date()): string {
-  const y = date.getFullYear();
-  const m = String(date.getMonth() + 1).padStart(2, '0');
-  const d = String(date.getDate()).padStart(2, '0');
-  const tag = `${y}${m}${d}`;
+/** Le jour du calendrier à Paris, « 2026-12-23 » : le même pour tout le monde, où qu'on soit. */
+export function parisDay(date = new Date()): string {
+  const parts = new Intl.DateTimeFormat('en-GB', {
+    timeZone: 'Europe/Paris',
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+  }).formatToParts(date);
+  const of = (type: string): string => parts.find((p) => p.type === type)?.value ?? '';
+  return `${of('year')}-${of('month')}-${of('day')}`;
+}
+
+/** La graine du niveau du jour, la même partout ce jour-là. Prend un jour « AAAA-MM-JJ ». */
+export function getDailySeed(day = parisDay()): string {
+  const tag = day.replace(/-/g, '');
   let state = hashSeed(`UMBRA-DAILY::${tag}`);
   const pick = () => {
     state = (Math.imul(state ^ (state >>> 15), 0x85ebca6b) + 0x9e3779b9) >>> 0;
     return ALPHABET[state % ALPHABET.length];
   };
-  return `DAY-${tag.slice(2)}-${pick()}${pick()}${pick()}${pick()}`;
+  return `${PREFIX}DAY-${tag.slice(2)}-${pick()}${pick()}${pick()}${pick()}`;
 }
 
 /**

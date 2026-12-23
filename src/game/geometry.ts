@@ -394,7 +394,9 @@ export function resolveCircleRect(
   return { x: cx, y: rect.y + hh + radius, collided: true, normal: { x: 0, y: 1 } };
 }
 
-export function rectsOverlap(a: RectObstacle, b: RectObstacle, pad = 0): boolean {
+export type Rect = Pick<RectObstacle, 'x' | 'y' | 'w' | 'h'>;
+
+export function rectsOverlap(a: Rect, b: Rect, pad = 0): boolean {
   return (
     Math.abs(a.x - b.x) < (a.w + b.w) * 0.5 + pad &&
     Math.abs(a.y - b.y) < (a.h + b.h) * 0.5 + pad

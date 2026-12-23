@@ -20,10 +20,16 @@ Zero backend, zero network calls, zero persistent storage (`localStorage`/`Index
   - **2P Duel**: P1 escapes with chimes through the Eclipse Gate and can activate **Shade Cloak** (`Shift` / `F` away from mirrors) to shield against sunlight and Solar Flares; P2 hunts with the sun and **Solar Flare** (`Enter`/`U`, `1.8×` heat intensity). Selectable **Best-of-3 / Best-of-5** match format tracked in memory.
   - **Web Gamepad API** support (pad 0 → P1, pad 1 → P2).
 - **Infinite Architect (Procedural Mode)**:
-  - Deterministic PRNG seeding (`Dusk`, `Eclipse`, `Obsidian`) including the **`equinox_vault`** plate/barrier archetype and deterministic **Daily Seed** (`DAY-YYMMDD-XXXX`).
+  - Deterministic PRNG seeding (`Dusk`, `Eclipse`, `Obsidian`) including the **`equinox_vault`** plate/barrier archetype. Seeds start with the generator version (`U2-…`); a seed from another version is refused instead of silently giving another courtyard.
+  - **Courtyard of the day**: same seed and same difficulty for everyone, changes at midnight in Paris.
+  - Turning the sun is always necessary: `src/game/architect/turns.ts` proves that the gate stays shut below 20° (Dusk), 50° (Eclipse) and 80° (Obsidian), whatever the player does. Generation runs in a Web Worker.
   - Real A* state-space solver and independent replay verifier covering shadows, mirrors, sentinels, movable plinths, plates, and retractable barriers.
   - Optional step-by-step **Witness Ghost** preview in Pause / bottom dock.
 - **Procedural Web Audio**: Clockwork dial ticks, metallic chimes, mirror pivot tones, barrier toggles, Solar Flare burst, and thermal warning cues.
+
+## Languages
+
+English and French. The browser's language is used first, and the menu has a switch. Every text lives in `src/i18n.ts`; `npm run test:texts` fails if one is missing. Keys are read by position, so the labels shown follow the letters engraved on the player's keyboard (`src/keyboard.ts`).
 
 ## Controls
 
@@ -47,6 +53,8 @@ npm install
 npm run dev              # Launches Vite dev server on port 3000
 npm run lint             # TypeScript strict type check (tsc --noEmit)
 npm run build            # Production Vite bundle
+npm test                 # All the checks below
+npm run test:texts       # Every text exists in both languages, nothing hard-coded
 npm run test:geometry    # Analytical shadow, mirror relay, plate/barrier & 9-stage checks
 npm run test:sim         # Fixed-step simulation: same game at 30/60/165 fps, exact replay, input validation
 npm run test:architect   # Determinism, daily seed, solver, plate/barrier & 600-seed stress benchmark

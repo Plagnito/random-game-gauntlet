@@ -1,10 +1,12 @@
 import { SoundEngine } from './audio';
 import {
+  DAILY_DIFFICULTY,
   DifficultyFamily,
   GeneratedCourtyard,
-  generateCourtyard,
   getDailySeed,
+  SeedVersionError,
 } from './architect';
+import { requestCourtyard } from './architect/request';
 import { SimClock } from './clock';
 import { angleDiff, clamp, dist, evaluateLightExposure, evaluatePlatesAndBarriers, normalizeAngle, SOLAR_RULES } from './geometry';
 import { LEVELS } from './levels';
@@ -41,7 +43,6 @@ export class UmbraEngine {
   private onSnapshot: (snap: HudSnapshot) => void;
 
   private loopId: number | null = null;
-  private disposed = false;
   private lastTs = 0;
   private sim!: UmbraSim;
   private clock!: SimClock;
@@ -65,7 +66,10 @@ export class UmbraEngine {
   private architectSummary?: HudSnapshot['architectSummary'];
   private architectDifficulty: DifficultyFamily = 'DUSK';
   private showHintPath = false;
-  private generationError?: string;
+  private generationError?: HudSnapshot['generationError'];
+  private generating = false;
+  private generation = 0;
+  private disposed = false;
   private architectStats = {
     completed: 0,
     bestScore: 0,
@@ -176,6 +180,7 @@ export class UmbraEngine {
     this.sound.unlock();
     if (mode) this.mode = mode;
     if (this.mode === 'ARCHITECT') this.mode = 'STANDARD';
+    this.cancelGeneration();
     this.architectResult = undefined;
     this.generationError = undefined;
     const target = stageId ? stageId - 1 : Math.max(0, (this.save.lastStage || 1) - 1);
@@ -186,31 +191,42 @@ export class UmbraEngine {
     this.emitSnapshot(true);
   }
 
-  public startArchitect(difficulty?: DifficultyFamily, customSeed?: string): boolean {
+  /** Construit une cour, puis la lance. Rend vrai si la partie a commencé. */
+  public async startArchitect(difficulty?: DifficultyFamily, customSeed?: string): Promise<boolean> {
     this.sound.unlock();
     if (difficulty) this.architectDifficulty = difficulty;
+    const seed = customSeed?.trim() || undefined;
     this.generationError = undefined;
+    const ticket = ++this.generation;
+    this.generating = true;
+    this.emitSnapshot(true);
     try {
-      const gen = generateCourtyard({
-        difficulty: this.architectDifficulty,
-        seed: customSeed && customSeed.trim().length > 0 ? customSeed : undefined,
-      });
+      const gen = await requestCourtyard({ difficulty: this.architectDifficulty, seed });
+      if (this.disposed || !gen || ticket !== this.generation) return false;
       this.architectResult = gen;
       this.mode = 'ARCHITECT';
       this.loadLevel(0, true, gen.level);
       this.phase = 'PLAYING';
-      this.emitSnapshot(true);
       return true;
     } catch (err) {
-      this.generationError = err instanceof Error ? err.message : 'Unable to generate a verified courtyard.';
-      this.emitSnapshot(true);
+      if (ticket === this.generation) {
+        this.generationError =
+          err instanceof SeedVersionError
+            ? { key: 'error.oldSeed', seed: err.seed }
+            : { key: 'error.generation', seed: seed ?? '' };
+      }
       return false;
+    } finally {
+      if (ticket === this.generation) {
+        this.generating = false;
+        this.emitSnapshot(true);
+      }
     }
   }
 
-  public startDailyArchitect(difficulty?: DifficultyFamily): boolean {
-    const diff = difficulty ?? this.architectDifficulty;
-    return this.startArchitect(diff, getDailySeed());
+  /** La cour du jour : même graine et même difficulté pour tout le monde. */
+  public startDaily(): Promise<boolean> {
+    return this.startArchitect(DAILY_DIFFICULTY, getDailySeed());
   }
 
   public setArchitectDifficulty(diff: DifficultyFamily): void {
@@ -317,7 +333,13 @@ export class UmbraEngine {
     this.emitSnapshot(true);
   }
 
+  private cancelGeneration(): void {
+    this.generation++;
+    this.generating = false;
+  }
+
   public goToTitle(): void {
+    this.cancelGeneration();
     this.architectResult = undefined;
     this.showHintPath = false;
     this.loadLevel(5, false);
@@ -399,6 +421,8 @@ export class UmbraEngine {
 
   public dispose(): void {
     this.disposed = true;
+    this.generation++;
+    this.disposed = true;
     if (this.loopId !== null) this.renderer.cancelScheduledFrame(this.loopId);
     window.removeEventListener('resize', this.handleResize);
     window.removeEventListener('keydown', this.handleKeyDown);
@@ -463,6 +487,9 @@ export class UmbraEngine {
 
   private handleKeyDown = (e: KeyboardEvent): void => {
     const code = e.code;
+    // Ctrl+R recharge la page, et une graine se tape sans couper le son : ces touches ne sont pas au jeu.
+    if (e.ctrlKey || e.altKey || e.metaKey) return;
+    if (e.target instanceof HTMLElement && e.target.closest('input[type="text"], textarea, select')) return;
     if (['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Space'].includes(code)) {
       e.preventDefault();
     }
@@ -492,7 +519,7 @@ export class UmbraEngine {
     }
 
     if (this.phase === 'ARCHITECT_CLEAR' && (code === 'Enter' || code === 'Space')) {
-      this.startArchitect(this.architectDifficulty);
+      if (!this.generating) void this.startArchitect(this.architectDifficulty);
       return;
     }
 
@@ -1189,6 +1216,15 @@ export class UmbraEngine {
     });
   }
 
+  private activeHints(): string[] {
+    const { hasRotatedSun, hasCollectedChime, gateOpen } = this.sim;
+    const allOpen = this.level.obstacles.every((o) => o.kind !== 'barrier' || this.sim.openBarrierIds.has(o.id));
+    if (gateOpen && allOpen) return [];
+    return this.level.hints
+      .filter((h) => !(h.condition === 'beforeSunRotate' && hasRotatedSun) && !(h.condition === 'whileBarred' && allOpen) && !(h.condition === 'beforeChime' && hasCollectedChime))
+      .map((h) => h.id);
+  }
+
   private emitSnapshot(force: boolean): void {
     if (!force && this.phase === 'TITLE') return;
 
@@ -1212,7 +1248,6 @@ export class UmbraEngine {
       stageId: this.level.id,
       stageRoman: this.level.roman,
       stageTitle: this.level.title,
-      stageSubtitle: this.level.subtitle,
       totalStages: LEVELS.length,
       elapsedTime: this.sim.elapsed,
       parTime: this.level.parTime,
@@ -1288,7 +1323,9 @@ export class UmbraEngine {
         byDifficulty: { ...this.architectStats.byDifficulty },
         recentSeeds: this.architectStats.recentSeeds.slice(),
       },
+      generating: this.generating,
       generationError: this.generationError,
+      hints: this.phase === 'PLAYING' ? this.activeHints() : [],
       save: { ...this.save, records: { ...this.save.records } },
     });
   }
