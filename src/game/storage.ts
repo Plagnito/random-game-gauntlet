@@ -14,6 +14,7 @@ export function defaultSaveData(): SaveData {
     reducedMotion:
       typeof window !== 'undefined' &&
       Boolean(window.matchMedia?.('(prefers-reduced-motion: reduce)').matches),
+    quality: 'auto',
     lastStage: 1,
   };
 }

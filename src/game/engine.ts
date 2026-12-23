@@ -10,6 +10,7 @@ import { requestCourtyard } from './architect/request';
 import { SimClock } from './clock';
 import { angleDiff, clamp, dist, evaluateLightExposure, evaluatePlatesAndBarriers, normalizeAngle, SOLAR_RULES } from './geometry';
 import { LEVELS } from './levels';
+import { Quality } from './renderFx';
 import { GameRenderer3D } from './renderer3d';
 import { IN, Recording, SimEvent, SUN_UNIT, TURN_STEP_RAD, UmbraSim } from './sim';
 import { getStageRecord, loadSaveData, persistSaveData } from './storage';
@@ -44,6 +45,7 @@ export class UmbraEngine {
 
   private loopId: number | null = null;
   private lastTs = 0;
+  private frameMs = 16;
   private sim!: UmbraSim;
   private clock!: SimClock;
   private before!: Before;
@@ -113,12 +115,15 @@ export class UmbraEngine {
   constructor(container: HTMLElement, onSnapshot: (snap: HudSnapshot) => void) {
     this.mountEl = container;
     this.renderer = new GameRenderer3D();
-    this.renderer.mount(container);
+    this.save = loadSaveData();
+    this.renderer.mount(container, this.save.quality);
+    this.renderer.onContextLost = () => {
+      if (this.phase === 'PLAYING') this.togglePause();
+    };
     this.domCanvas = this.renderer.getDomElement();
     this.sound = new SoundEngine();
     this.onSnapshot = onSnapshot;
 
-    this.save = loadSaveData();
     this.sound.configure(this.save.muted, this.save.volume);
 
     // Load showcase Stage VII (Twin Equinox) or VI (Grand Orrery) for live 3D title diorama
@@ -370,6 +375,18 @@ export class UmbraEngine {
   public setVolume(volume: number): void {
     this.save.volume = clamp(volume, 0, 1);
     this.sound.configure(this.save.muted, this.save.volume);
+    persistSaveData(this.save);
+    this.emitSnapshot(true);
+  }
+
+  /** Pour les mesures de fuite. */
+  public getRendererMemory(): ReturnType<GameRenderer3D['getMemory']> {
+    return this.renderer.getMemory();
+  }
+
+  public setQuality(quality: Quality): void {
+    this.save.quality = quality;
+    this.renderer.setQuality(quality);
     persistSaveData(this.save);
     this.emitSnapshot(true);
   }
@@ -676,7 +693,8 @@ export class UmbraEngine {
     const tick = () => {
       if (this.disposed) return;
       const ts = performance.now();
-      const dt = Math.min((ts - this.lastTs) / 1000, 0.05);
+      this.frameMs = ts - this.lastTs;
+      const dt = Math.min(this.frameMs / 1000, 0.05);
       this.lastTs = ts;
 
       this.update(ts, dt);
@@ -1172,6 +1190,7 @@ export class UmbraEngine {
     this.renderer.render({
       phase: this.phase,
       time: this.time,
+      frameMs: this.frameMs,
       sunAngle,
       allowSunRotate: this.level.allowSunRotate,
       sunDragging: this.sunDragging,
@@ -1323,6 +1342,7 @@ export class UmbraEngine {
         byDifficulty: { ...this.architectStats.byDifficulty },
         recentSeeds: this.architectStats.recentSeeds.slice(),
       },
+      quality: { choice: this.save.quality, tier: this.renderer.getTier() },
       generating: this.generating,
       generationError: this.generationError,
       hints: this.phase === 'PLAYING' ? this.activeHints() : [],

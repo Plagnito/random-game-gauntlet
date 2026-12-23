@@ -228,6 +228,7 @@ export interface SaveData {
   muted: boolean;
   volume: number; // 0..1
   reducedMotion: boolean;
+  quality: 'auto' | 'high' | 'low';
   lastStage: number;
 }
 
@@ -333,6 +334,8 @@ export interface HudSnapshot {
     byDifficulty: Record<'DUSK' | 'ECLIPSE' | 'OBSIDIAN', number>;
     recentSeeds: Array<{ seed: string; difficulty: 'DUSK' | 'ECLIPSE' | 'OBSIDIAN'; archetype: string; time: number }>;
   };
+  /** choix du joueur, et niveau utilisé en ce moment (2 : tout, 0 : le plus léger) */
+  quality: { choice: 'auto' | 'high' | 'low'; tier: 0 | 1 | 2 };
   /** une cour est en construction */
   generating: boolean;
   generationError?: { key: 'error.oldSeed' | 'error.generation'; seed: string };

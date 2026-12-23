@@ -57,9 +57,16 @@ npm test                 # All the checks below
 npm run test:texts       # Every text exists in both languages, nothing hard-coded
 npm run test:geometry    # Analytical shadow, mirror relay, plate/barrier & 9-stage checks
 npm run test:sim         # Fixed-step simulation: same game at 30/60/165 fps, exact replay, input validation
+npm run test:quality     # Automatic graphics level: goes down when slow, ignores hiccups and capped screens
 npm run test:architect   # Determinism, daily seed, solver, plate/barrier & 600-seed stress benchmark
 ```
 
 ### Simulation
 
 The game logic lives in `src/game/sim.ts` and advances by fixed steps of 1/120 s, without Three.js, sound or a clock. `src/game/clock.ts` feeds it with time-stamped inputs, so the same inputs give the same game at any frame rate, and the renderer interpolates between two steps. A recording (`Recording`) is the list of inputs; `replay()` plays it back exactly, in a browser or under Node. Nothing in that path uses `Math.sin`, `Math.atan2` or `Math.hypot`, whose last bit depends on the browser: use `src/game/detmath.ts`.
+
+### Rendering
+
+`src/game/renderer3d.ts` draws the state given by the engine; `src/game/renderFx.ts` holds the beams, the contact shadows, the anti-aliased scene pass and the quality governor. The shadows on the floor are the game's own polygons, drawn once per pixel with a stencil: the floor does not receive the shadow map, so what looks shaded is shaded. The crisp edge of a beam is the limit of its danger zone. Graphics have three settings (automatic, high, light) in the pause menu.
+
+`vite build --mode banc` exposes the engine as `window.__umbra` for measurements; the normal build does not.
