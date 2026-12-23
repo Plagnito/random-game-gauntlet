@@ -48,11 +48,13 @@ for (const a of ['broken_colonnade', 'four_obelisks', 'sunken_atrium', 'mirrored
 }
 
 // --- Aucun texte écrit en dur dans l'interface
-const app = readFileSync(join(import.meta.dirname, 'App.tsx'), 'utf8');
-const hard = [...app.matchAll(/>\s*([^<>{}=]*[A-Za-zÀ-ÿ]{3,}[^<>{}=]*)\s*</g)].map((m) => m[1].trim()).filter((s) => s !== 'UMBRA' && !/[;()]/.test(s));
-assert(hard.length === 0, `texte en dur dans App.tsx : ${hard.join(' | ')}`);
-const attrs = [...app.matchAll(/\b(?:title|aria-label|label)="([^"]*[A-Za-z]{2,}[^"]*)"/g)].map((m) => m[1]);
-assert(attrs.length === 0, `texte en dur dans un attribut : ${attrs.join(' | ')}`);
+for (const f of files.filter((x) => x.endsWith('.tsx'))) {
+  const ui = readFileSync(f, 'utf8');
+  const hard = [...ui.matchAll(/>\s*([^<>{}=]*[A-Za-zÀ-ÿ]{3,}[^<>{}=]*)\s*<\//g)].map((m) => m[1].trim()).filter((s) => s !== 'UMBRA' && !/[;()]/.test(s));
+  assert(hard.length === 0, `texte en dur dans ${f} : ${hard.join(' | ')}`);
+  const attrs = [...ui.matchAll(/\b(?:title|aria-label|label|placeholder)="([^"]*[A-Za-z]{2,}[^"]*)"/g)].map((m) => m[1]).filter((s) => !s.startsWith('U2-'));
+  assert(attrs.length === 0, `texte en dur dans un attribut de ${f} : ${attrs.join(' | ')}`);
+}
 
 // --- Accords, valeurs et langue de départ
 assert(text('fr', 'reason.plinths', { n: 1 }) === '1 socle à pousser' && text('fr', 'reason.plinths', { n: 2 }) === '2 poussées de socle', 'accord en français');

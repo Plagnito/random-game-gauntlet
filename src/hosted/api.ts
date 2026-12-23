@@ -30,7 +30,12 @@ async function call<T>(path: string, body?: object): Promise<T> {
   return json;
 }
 
-export const loadBoard = (): Promise<BoardData> => call('/jour');
+/** Une erreur du serveur est aussi du JSON : sans ce contrôle, elle passait pour un classement et la page restait blanche. */
+export async function loadBoard(): Promise<BoardData> {
+  const board = await call<BoardData>('/jour');
+  if (!Array.isArray(board.rows)) throw new Error('board');
+  return board;
+}
 /** La partie d'une personne classée aujourd'hui. Vérifiée ici aussi : elle vient d'un autre navigateur. */
 export async function loadGhost(row: BoardRow): Promise<GhostTrack> {
   const r = await call<{ ok: boolean; recording?: unknown }>(`/fantome/${row.id}`);

@@ -59,6 +59,7 @@ npm run test:geometry    # Analytical shadow, mirror relay, plate/barrier & 9-st
 npm run test:sim         # Fixed-step simulation: same game at 30/60/165 fps, exact replay, input validation
 npm run test:quality     # Automatic graphics level: goes down when slow, ignores hiccups and capped screens
 npm run test:ghost       # The ghost follows a recorded run step for step
+npm run test:editor      # Links round-trip, hostile links are refused, verdicts on known courtyards
 npm run test:architect   # Determinism, daily seed, solver, plate/barrier & 600-seed stress benchmark
 ```
 
@@ -79,3 +80,9 @@ The game logic lives in `src/game/sim.ts` and advances by fixed steps of 1/120 s
 ### Ghost
 
 `src/game/ghost.ts` replays an earlier run next to the current one, in its own simulation: it casts no shadow and touches nothing. Standalone, it is your best run of the visit; hosted, the leader of the day or any ranked player, offered only once you have finished the courtyard yourself. It turned its own sun, so it may walk where your sun shines.
+
+### Editor and shared courtyards
+
+`src/editor/`: `EditorView.tsx` (plan with live shadows, mouse, touch and keyboard), `format.ts` (the draft, its conversion to a playable level, and the link format), `verify.ts` (what can be proved or shown about a courtyard, run in a worker stopped after 30 seconds).
+
+A link (`#cour=...`) holds the whole courtyard: version, title, sun, turns, start, gate and one row of integers per element. It is untrusted input: `decodeDraft` rejects the whole link if any size, count, type or bound is off, before anything is built. Change the format only with a new version number.
