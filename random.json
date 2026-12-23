@@ -1,0 +1,11 @@
+{
+  "titre": "UMBRA",
+  "description": "Tourne le soleil et marche dans les ombres. Neuf cours faites main, des cours sans fin, une cour du jour, un éditeur, et des modes à deux sur le même écran.",
+  "emoji": "☀️",
+  "tags": ["puzzle", "3D", "action", "à deux"],
+  "couleur": "#c89a47",
+  "capacites": {
+    "progression": true,
+    "classement": { "sens": "desc", "titre": "Maîtres du soleil", "unite": "points" }
+  }
+}

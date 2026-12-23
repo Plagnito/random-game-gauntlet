@@ -32,6 +32,7 @@ export const TEXTS = {
   'title.stages': ['Stages', 'Niveaux'],
   'title.courtyards': ['{n} courtyards', '{n} cours'],
   'title.offline': ['Runs entirely on your device', 'Tout se passe sur ton appareil'],
+  'title.saved': ['Your progress is kept between visits', 'Ta progression est gardée d’une visite à l’autre'],
   'title.hosted': ['Only ranked runs of the daily courtyard are sent', 'Seules les parties classées du jour sont envoyées'],
   'title.crowns': ['{a}/{b} crowns', '{a}/{b} couronnes'],
   'title.soundOn': ['Sound on', 'Son activé'],

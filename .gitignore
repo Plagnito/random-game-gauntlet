@@ -4,8 +4,7 @@ node_modules/
 .pnp.*
 vendor/
 
-# Build output
-dist/
+# Build output (dist/ est suivi : c'est lui que sert random.plagnito.com)
 build/
 out/
 .release/

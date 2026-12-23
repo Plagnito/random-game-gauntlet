@@ -32,6 +32,7 @@ import { UmbraEngine } from './game/engine';
 import { BoardList, BoardPanel, SentLine, useDailyBoard } from './hosted/Board';
 import type { BoardRow } from './hosted/api';
 import { LEVELS } from './game/levels';
+import { progressionGardee } from './game/atlas';
 import { getStageRecord, totalStarsEarned } from './game/storage';
 import { GameMode, HudSnapshot } from './game/types';
 import { EditorView } from './editor/EditorView';
@@ -749,7 +750,7 @@ export default function App() {
             <div className="mt-6 flex flex-wrap items-center justify-center gap-2.5 text-xs text-[#C2D1DF]">
               <span>{t('title.courtyards', { n: LEVELS.length })}</span>
               <span aria-hidden="true">·</span>
-              <span>{t(__HOSTED__ ? 'title.hosted' : 'title.offline')}</span>
+              <span>{t(__HOSTED__ ? 'title.hosted' : progressionGardee() ? 'title.saved' : 'title.offline')}</span>
               <span aria-hidden="true">·</span>
               <span className="font-mono-tabular">
                 {t('title.crowns', { a: totalStars, b: maxStars })}
