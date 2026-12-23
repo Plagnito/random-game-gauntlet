@@ -35,15 +35,17 @@ import { keyLabel, keyValues, watchKeyboard } from './keyboard';
 
 export default function App() {
   const [lang, setLang] = useState<Lang>(preferredLang);
+  const [isTouch, setIsTouch] = useState(false);
   const [, relabel] = useState(0);
   useEffect(() => watchKeyboard(() => relabel((n) => n + 1)), []);
   useEffect(() => {
     document.documentElement.lang = lang;
   }, [lang]);
   /** Un texte de la table. Les touches citées ({move}, {left}…) sont déjà remplies. */
-  const t = (key: TextKey, values?: TextValues): string => text(lang, key, { ...keyValues(), ...values });
+  const keys = isTouch ? { ...keyValues(), move: '↑ ← ↓ →', left: '↺', right: '↻' } : keyValues();
+  const t = (key: TextKey, values?: TextValues): string => text(lang, key, { ...keys, ...values });
   /** Un texte dont la clé vient des données du jeu. */
-  const td = (key: string, values?: TextValues): string => text(lang, key, { ...keyValues(), ...values });
+  const td = (key: string, values?: TextValues): string => text(lang, key, { ...keys, ...values });
   const formatTime = (sec: number): string => seconds(lang, sec);
   const par = (sec: number): string => seconds(lang, sec, 0);
   const mountRef = useRef<HTMLDivElement | null>(null);
@@ -56,7 +58,6 @@ export default function App() {
   const [seedInput, setSeedInput] = useState('');
   const [copiedSeed, setCopiedSeed] = useState(false);
   const [unlockAllPreview, setUnlockAllPreview] = useState(false);
-  const [isTouch, setIsTouch] = useState(false);
 
   useEffect(() => {
     setIsTouch(window.matchMedia('(pointer: coarse)').matches || window.innerWidth < 768);
@@ -74,6 +75,8 @@ export default function App() {
       setHud(snap);
     });
     engineRef.current = engine;
+    // Prise pour les mesures : `vite build --mode banc` seulement, absente de la version publiée.
+    if (import.meta.env.MODE === 'banc') (window as unknown as { __umbra: UmbraEngine }).__umbra = engine;
     return () => {
       engine.dispose();
       engineRef.current = null;
@@ -994,6 +997,24 @@ export default function App() {
                 >
                   {t(hud.save.reducedMotion ? 'on' : 'off')}
                 </button>
+              </div>
+              <div className="flex items-center justify-between gap-4">
+                <span className="text-[#D4DFEA]">{t('pause.quality')}</span>
+                <div className="flex items-center gap-1.5">
+                  {(['auto', 'high', 'low'] as const).map((q) => (
+                    <button
+                      key={q}
+                      type="button"
+                      aria-pressed={hud.quality.choice === q}
+                      onClick={() => engineRef.current?.setQuality(q)}
+                      className={`rounded px-2 py-0.5 text-[11px] font-medium ${
+                        hud.quality.choice === q ? 'bg-[#C89A47] text-[#17222F]' : 'bg-white/10 text-[#C7D4E0] hover:bg-white/18'
+                      }`}
+                    >
+                      {t(`quality.${q}`)}
+                    </button>
+                  ))}
+                </div>
               </div>
               <div className="flex items-center justify-between gap-4">
                 <span className="text-[#D4DFEA]">{t('pause.language')}</span>

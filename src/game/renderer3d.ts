@@ -1,4 +1,8 @@
 import * as THREE from 'three';
+import { EffectComposer } from 'three/examples/jsm/postprocessing/EffectComposer.js';
+import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
+import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPass.js';
+import { Beam, contactGeometry, contactTexture, createBeam, Quality, QualityGovernor, radialTexture, ScenePass, Tier } from './renderFx';
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
 import { computeShadowPolygon } from './geometry';
 import {
@@ -21,6 +25,8 @@ import {
 export interface RenderState3D {
   phase: GamePhase;
   time: number;
+  /** durée réelle de l'image précédente, en ms */
+  frameMs: number;
   sunAngle: number;
   allowSunRotate: boolean;
   sunDragging: boolean;
@@ -316,10 +322,9 @@ interface MirrorVisual {
   group: THREE.Group;
   pivot: THREE.Group;
   lensMat: THREE.MeshStandardMaterial;
-  beamMesh: THREE.Mesh;
-  beamMat: THREE.MeshBasicMaterial;
+  beam: Beam;
   aimLine: THREE.Line;
-  flareSprite: THREE.Mesh;
+  flareSprite: THREE.Sprite;
   ringMat?: THREE.MeshStandardMaterial;
   beacon?: THREE.Mesh;
   currentAngle: number;
@@ -382,7 +387,7 @@ export class GameRenderer3D {
   private sunGroup = new THREE.Group();
   private sunCoreMesh!: THREE.Mesh;
   private sunCoronaGroup = new THREE.Group();
-  private sunHaloMat!: THREE.MeshBasicMaterial;
+  private sunHaloMat!: THREE.SpriteMaterial;
   private gearMeshes: Array<{ mesh: THREE.Mesh; speed: number }> = [];
   private dustPoints!: THREE.Points;
 
@@ -408,6 +413,24 @@ export class GameRenderer3D {
   private collectibleVisuals = new Map<string, CollectibleVisual>();
   private witnessLine: THREE.Line | null = null;
   private trackGroup = new THREE.Group();
+  /** rayons, lignes et reflets propres au niveau : vidé à chaque changement */
+  private levelFxGroup = new THREE.Group();
+  private decalKey = '';
+  private pathKey = '';
+  private glowTex!: THREE.CanvasTexture;
+  private contactMat!: THREE.MeshBasicMaterial;
+  private blobMat!: THREE.MeshBasicMaterial;
+  private blobGeo = new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI * 0.5);
+  private shared = new Set<unknown>();
+
+  // Qualité
+  private composer: EffectComposer | null = null;
+  private bloom: UnrealBloomPass | null = null;
+  private scenePass: ScenePass | null = null;
+  private governor!: QualityGovernor;
+  private tier: Tier = 2;
+  private lastTime = 0;
+  public onContextLost: (() => void) | null = null;
   private shadowMeshes: THREE.Mesh[] = [];
 
   // Particle pool
@@ -432,6 +455,7 @@ export class GameRenderer3D {
   private readonly _skyDawn = new THREE.Color(0x2d3247);
   private readonly _skyNoon = new THREE.Color(0x213649);
   private readonly _skyDusk = new THREE.Color(0x3a2e3e);
+  private readonly _skyFlare = new THREE.Color(0x522a24);
   private readonly _sunWarm = new THREE.Color(0xffdfa8);
   private readonly _sunAmber = new THREE.Color(0xffb86c);
   private readonly _sunFlare = new THREE.Color(0xff6b35);
@@ -443,7 +467,68 @@ export class GameRenderer3D {
   private lastBoundsH = 0;
   private cameraInitialized = false;
 
-  public mount(container: HTMLElement): void {
+  private handleContextLost = (e: Event): void => {
+    e.preventDefault(); // sans quoi le navigateur ne le rend jamais
+    this.onContextLost?.();
+  };
+
+  /** three.js recharge textures et géométries ; l'environnement et le halo, calculés sur la carte, sont à refaire. */
+  private handleContextRestored = (): void => {
+    if (!this.renderer) return;
+    this.envRT?.dispose();
+    this.initEnvironment(this.renderer);
+    this.applyTier(this.tier);
+  };
+
+  public setQuality(quality: Quality): void {
+    this.applyTier(this.governor.setChoice(quality));
+  }
+
+  public getTier(): Tier {
+    return this.tier;
+  }
+
+  /** Mesures : objets encore vivants sur la carte graphique. */
+  public getMemory(): { geometries: number; textures: number; programs: number; calls: number } {
+    const info = this.renderer!.info;
+    return { geometries: info.memory.geometries, textures: info.memory.textures, programs: info.programs?.length ?? 0, calls: info.render.calls };
+  }
+
+  private applyTier(tier: Tier): void {
+    const renderer = this.renderer;
+    if (!renderer) return;
+    this.tier = tier;
+    const cap = tier === 2 ? 2 : tier === 1 ? 1.5 : 1;
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, cap));
+    renderer.setSize(this.width, this.height);
+    this.sunLight.castShadow = tier > 0;
+    const mapSize = tier === 2 ? 2048 : 1024;
+    if (this.sunLight.shadow.mapSize.x !== mapSize) {
+      this.sunLight.shadow.mapSize.set(mapSize, mapSize);
+      this.sunLight.shadow.map?.dispose();
+      this.sunLight.shadow.map = null;
+    }
+    this.sunbeamGroup.visible = tier > 0;
+    this.dustPoints.visible = tier > 0;
+    this.composer?.dispose();
+    this.bloom?.dispose();
+    this.scenePass?.dispose();
+    this.composer = this.bloom = this.scenePass = null;
+    // Avec l'image intermédiaire, les transparences se mélangent en lumière et non en couleurs d'écran :
+    // la même opacité y paraît plus faible.
+    this.shadowDecalMat.opacity = tier === 2 ? 0.86 : 0.6;
+    this.contactMat.opacity = this.blobMat.opacity = tier === 2 ? 0.75 : 0.5;
+    if (tier < 2) return;
+    this.composer = new EffectComposer(renderer);
+    this.scenePass = new ScenePass(this.scene, this.camera);
+    this.composer.addPass(this.scenePass);
+    // Seuil au-dessus du marbre éclairé : seuls le soleil, les éclats de laiton et les rayons débordent.
+    this.bloom = new UnrealBloomPass(new THREE.Vector2(1, 1), 0.28, 0.55, 1.15);
+    this.composer.addPass(this.bloom);
+    this.composer.addPass(new OutputPass());
+  }
+
+  public mount(container: HTMLElement, quality: Quality = 'auto'): void {
     this.width = Math.max(1, container.clientWidth || window.innerWidth);
     this.height = Math.max(1, container.clientHeight || window.innerHeight);
 
@@ -451,6 +536,7 @@ export class GameRenderer3D {
       powerPreference: 'high-performance',
       antialias: true,
       alpha: false,
+      stencil: true,
     });
     const gl = renderer.getContext();
     const dbg = gl.getExtension('WEBGL_debug_renderer_info');
@@ -460,14 +546,17 @@ export class GameRenderer3D {
       this.gl2 = gl;
     }
 
-    renderer.setPixelRatio(this.isSoftwareGl ? 1 : Math.min(window.devicePixelRatio || 1, 2));
     renderer.setSize(this.width, this.height);
     renderer.outputColorSpace = THREE.SRGBColorSpace;
     renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    renderer.toneMappingExposure = 1.08;
+    renderer.toneMappingExposure = 0.92;
     renderer.shadowMap.enabled = !this.isSoftwareGl;
     renderer.shadowMap.type = THREE.PCFSoftShadowMap;
     this.renderer = renderer;
+    this.governor = new QualityGovernor(quality, this.isSoftwareGl ? 0 : 2);
+    this.tier = this.governor.tier;
+    renderer.domElement.addEventListener('webglcontextlost', this.handleContextLost);
+    renderer.domElement.addEventListener('webglcontextrestored', this.handleContextRestored);
 
     renderer.domElement.style.display = 'block';
     renderer.domElement.style.width = '100%';
@@ -490,23 +579,27 @@ export class GameRenderer3D {
     this.scene.add(this.shadowGroup);
     this.scene.add(this.dynamicGroup);
     this.scene.add(this.fxGroup);
+    this.scene.add(this.levelFxGroup);
     this.scene.add(this.sunGroup);
     this.scene.add(this.playerGroup);
     this.scene.add(this.gateGroup);
     this.scene.add(this.sunbeamGroup);
 
-    // Subtle volumetric sunbeam shafts aligned with the sun direction
-    const shaftGeo = new THREE.PlaneGeometry(18, 5.5);
+    // Lumière rasante dans l'air, aux bords fondus
+    const shaftTex = radialTexture([[0, 1], [0.45, 0.45], [1, 0]], '255,223,153');
+    const shaftGeo = new THREE.PlaneGeometry(20, 7);
     for (let i = 0; i < 2; i++) {
-      const shaftMat = new THREE.MeshBasicMaterial({
-        color: 0xffdf99,
-        transparent: true,
-        opacity: 0.045,
-        side: THREE.DoubleSide,
-        depthWrite: false,
-        blending: THREE.AdditiveBlending,
-      });
-      const shaft = new THREE.Mesh(shaftGeo, shaftMat);
+      const shaft = new THREE.Mesh(
+        shaftGeo,
+        new THREE.MeshBasicMaterial({
+          map: shaftTex,
+          transparent: true,
+          opacity: 0.05,
+          side: THREE.DoubleSide,
+          depthWrite: false,
+          blending: THREE.AdditiveBlending,
+        }),
+      );
       shaft.position.set(0, 2.5, (i - 0.5) * 4.5);
       shaft.rotation.x = 0.35;
       this.sunbeamGroup.add(shaft);
@@ -560,6 +653,8 @@ export class GameRenderer3D {
       this.particleMeshes.push(m);
     }
 
+    this.initSharedSet();
+    this.applyTier(this.tier);
     this.resize(this.width, this.height);
     this.initialized = true;
   }
@@ -611,9 +706,8 @@ export class GameRenderer3D {
     this.height = Math.max(1, height);
     this.camera.aspect = this.width / this.height;
     this.camera.updateProjectionMatrix();
-    if (this.renderer) {
-      this.renderer.setSize(this.width, this.height);
-    }
+    this.renderer?.setSize(this.width, this.height);
+    this.composer?.setSize(this.width, this.height);
   }
 
   public getSunEmblemPos(sunAngle: number): Vec2 {
@@ -696,14 +790,23 @@ export class GameRenderer3D {
       metalness: 0.55,
     });
     this.shadowDecalMat = new THREE.MeshBasicMaterial({
-      color: 0x111f2e,
+      color: 0x14263a,
       transparent: true,
-      opacity: 0.48,
+      opacity: 0.6,
       depthWrite: false,
       polygonOffset: true,
       polygonOffsetFactor: -2,
       polygonOffsetUnits: -2,
+      // Une ombre est une ombre, qu'un pilier la porte ou trois : chaque point n'est assombri qu'une fois.
+      stencilWrite: true,
+      stencilRef: 1,
+      stencilFunc: THREE.NotEqualStencilFunc,
+      stencilZPass: THREE.ReplaceStencilOp,
     });
+    this.glowTex = radialTexture([[0, 1], [0.18, 0.6], [0.45, 0.18], [1, 0]]);
+    const under = { transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -1 };
+    this.contactMat = new THREE.MeshBasicMaterial({ color: 0x2a2016, map: contactTexture(), opacity: 0.55, ...under });
+    this.blobMat = new THREE.MeshBasicMaterial({ color: 0x2a2016, map: radialTexture([[0, 1], [0.35, 0.8], [1, 0]]), opacity: 0.55, ...under });
   }
 
   private initEnvironment(renderer: THREE.WebGLRenderer): void {
@@ -713,12 +816,13 @@ export class GameRenderer3D {
     const roomEnv = new RoomEnvironment();
     this.envRT = pmrem.fromScene(roomEnv, 0.04);
     this.scene.environment = this.envRT.texture;
+    this.scene.environmentIntensity = 0.42;
     roomEnv.dispose();
     pmrem.dispose();
   }
 
   private initLights(): void {
-    this.hemiLight = new THREE.HemisphereLight(0xbcd8f4, 0x7a654a, 0.72);
+    this.hemiLight = new THREE.HemisphereLight(0xbcd8f4, 0x7a654a, 0.42);
     this.scene.add(this.hemiLight);
 
     this.sunLight = new THREE.DirectionalLight(0xffdfa8, 2.5);
@@ -735,21 +839,35 @@ export class GameRenderer3D {
     this.sunLight.shadow.normalBias = 0.025;
     this.scene.add(this.sunLight);
 
-    this.fillLight = new THREE.DirectionalLight(0x8bb6df, 0.52);
+    this.fillLight = new THREE.DirectionalLight(0x8bb6df, 0.3);
     this.fillLight.position.set(10, 6, 12);
     this.scene.add(this.fillLight);
   }
 
+  /** Matières et textures communes à tous les niveaux : `clearGroup` ne doit pas les détruire. */
+  private initSharedSet(): void {
+    const mats = [this.floorMat, this.stoneMat, this.corniceMat, this.brassMat, this.darkBronzeMat, this.obsidianMat, this.verdigrisMat, this.shadowDecalMat, this.contactMat, this.blobMat];
+    for (const x of [...mats, this.blobGeo]) this.shared.add(x);
+  }
+
   private clearGroup(g: THREE.Group): void {
-    while (g.children.length > 0) {
-      const ch = g.children[0];
+    for (const ch of g.children.slice()) {
       g.remove(ch);
       ch.traverse((obj) => {
-        if ((obj as THREE.Mesh).geometry) {
-          (obj as THREE.Mesh).geometry.dispose();
-        }
+        const { geometry, material } = obj as THREE.Mesh;
+        // La géométrie des sprites est unique et partagée par three.js.
+        if (geometry && !(obj as THREE.Sprite).isSprite && !this.shared.has(geometry)) geometry.dispose();
+        for (const m of Array.isArray(material) ? material : material ? [material] : []) if (!this.shared.has(m)) m.dispose();
       });
     }
+  }
+
+  /** Assombrit le sol sous un objet rond. */
+  private addBlob(parent: THREE.Object3D, size: number): void {
+    const blob = new THREE.Mesh(this.blobGeo, this.blobMat);
+    blob.scale.set(size, 1, size);
+    blob.position.y = 0.01;
+    parent.add(blob);
   }
 
   private initStaticObservatory(halfW: number, halfH: number): void {
@@ -765,7 +883,9 @@ export class GameRenderer3D {
     const slabGeo = new THREE.BoxGeometry(w, 0.65, h);
     const slab = new THREE.Mesh(slabGeo, this.floorMat);
     slab.position.y = -0.325;
-    slab.receiveShadow = true;
+    // Pas de carte d'ombres ici : les ombres au sol sont celles du jeu, tracées par updateShadowDecals.
+    // Les deux ensemble donnaient une ombre double au pied des piliers.
+    slab.receiveShadow = false;
     this.envGroup.add(slab);
 
     // Subterranean stepped dark slate plinth
@@ -899,7 +1019,7 @@ export class GameRenderer3D {
 
   private initSunModel(): void {
     this.clearGroup(this.sunGroup);
-    const coreMat = new THREE.MeshBasicMaterial({ color: 0xffe49e });
+    const coreMat = new THREE.MeshBasicMaterial();
     this.sunCoreMesh = new THREE.Mesh(new THREE.SphereGeometry(0.42, 24, 18), coreMat);
     this.sunGroup.add(this.sunCoreMesh);
 
@@ -908,15 +1028,16 @@ export class GameRenderer3D {
     cradle.rotation.x = Math.PI * 0.5;
     this.sunGroup.add(cradle);
 
-    this.sunHaloMat = new THREE.MeshBasicMaterial({
+    this.sunHaloMat = new THREE.SpriteMaterial({
+      map: this.glowTex,
       color: 0xffc663,
       transparent: true,
-      opacity: 0.35,
-      side: THREE.DoubleSide,
+      opacity: 0.5,
       depthWrite: false,
+      blending: THREE.AdditiveBlending,
     });
-    const halo = new THREE.Mesh(new THREE.RingGeometry(0.68, 1.05, 32), this.sunHaloMat);
-    halo.rotation.x = -Math.PI * 0.5;
+    const halo = new THREE.Sprite(this.sunHaloMat);
+    halo.scale.setScalar(4.6);
     this.sunGroup.add(halo);
 
     // 8 sharp brass-gold corona rays
@@ -935,6 +1056,8 @@ export class GameRenderer3D {
 
   private initPlayerModel(): void {
     this.clearGroup(this.playerGroup);
+
+    this.addBlob(this.playerGroup, 1.15);
 
     // Ground thermal ring (diegetic heat meter!)
     this.playerRingMat = new THREE.MeshBasicMaterial({
@@ -1112,6 +1235,10 @@ export class GameRenderer3D {
   private rebuildLevelEntities(state: RenderState3D): void {
     this.clearGroup(this.dynamicGroup);
     this.clearGroup(this.trackGroup);
+    // Rayons, lignes de visée et faisceaux de sentinelle : sans ceci, ceux du niveau d'avant restaient à l'écran.
+    this.mirrorVisuals.forEach((v) => v.beam.dispose());
+    this.clearGroup(this.levelFxGroup);
+    this.decalKey = this.pathKey = '';
     this.obstacleVisuals.clear();
     this.mirrorVisuals.clear();
     this.sentinelVisuals.clear();
@@ -1295,6 +1422,12 @@ export class GameRenderer3D {
         }
       }
 
+      if (obs.kind !== 'barrier') {
+        const contact = new THREE.Mesh(contactGeometry(w + 0.06, d + 0.06, 0.34), this.contactMat);
+        contact.position.y = 0.008;
+        group.add(contact);
+      }
+
       group.position.set(obs.x * S, 0, obs.y * S);
       this.dynamicGroup.add(group);
       this.obstacleVisuals.set(obs.id, {
@@ -1472,21 +1605,9 @@ export class GameRenderer3D {
       group.position.set(m.x * S, 0, m.y * S);
       this.dynamicGroup.add(group);
 
-      // Glowing mirror beam plane (length updated every frame)
-      const beamMat = new THREE.MeshBasicMaterial({
-        color: 0xffd273,
-        transparent: true,
-        opacity: 0.46,
-        side: THREE.DoubleSide,
-        depthWrite: false,
-        blending: THREE.AdditiveBlending,
-      });
-      const beamGeo = new THREE.PlaneGeometry(1, (m.width ?? 38) * S);
-      beamGeo.translate(0.5, 0, 0);
-      const beamMesh = new THREE.Mesh(beamGeo, beamMat);
-      beamMesh.rotation.x = -Math.PI * 0.5;
-      beamMesh.position.set(m.x * S, 0.42, m.y * S);
-      this.fxGroup.add(beamMesh);
+      const beam = createBeam((m.width ?? 38) * S);
+      beam.group.position.set(m.x * S, 0, m.y * S);
+      this.levelFxGroup.add(beam.group);
 
       // Subtle dashed aim line when mirror is shaded off
       const aimGeo = new THREE.BufferGeometry().setFromPoints([
@@ -1498,20 +1619,20 @@ export class GameRenderer3D {
         new THREE.LineDashedMaterial({ color: 0xc9a35d, dashSize: 0.24, gapSize: 0.18, transparent: true, opacity: 0.45 }),
       );
       aimLine.computeLineDistances();
-      this.fxGroup.add(aimLine);
+      this.levelFxGroup.add(aimLine);
 
-      const flareSprite = new THREE.Mesh(
-        new THREE.SphereGeometry(0.18, 12, 10),
-        new THREE.MeshBasicMaterial({ color: 0xffdf8c, transparent: true, opacity: 0.8 }),
+      const flareSprite = new THREE.Sprite(
+        new THREE.SpriteMaterial({ map: this.glowTex, color: 0xffb648, transparent: true, opacity: 0.7, depthWrite: false, blending: THREE.AdditiveBlending }),
       );
-      this.fxGroup.add(flareSprite);
+      flareSprite.scale.setScalar(1.3);
+      this.levelFxGroup.add(flareSprite);
+      this.addBlob(group, 1.5);
 
       this.mirrorVisuals.set(m.id, {
         group,
         pivot,
         lensMat,
-        beamMesh,
-        beamMat,
+        beam,
         aimLine,
         flareSprite,
         ringMat,
@@ -1577,7 +1698,8 @@ export class GameRenderer3D {
         new THREE.MeshBasicMaterial({ color: 0xff6b35, transparent: true, opacity: 0.72 }),
       );
       lockBeam.visible = false;
-      this.fxGroup.add(lockBeam);
+      this.levelFxGroup.add(lockBeam);
+      this.addBlob(group, 1.4);
 
       group.position.set(s.x * S, 0, s.y * S);
       this.dynamicGroup.add(group);
@@ -1648,6 +1770,13 @@ export class GameRenderer3D {
   }
 
   private updateShadowDecals(state: RenderState3D): void {
+    let key = `${state.sunAngle}`;
+    for (const o of state.obstacles) {
+      if (o.kind === 'barrier') key += state.openBarrierIds.has(o.id) ? '|1' : '|0';
+      else if (o.movable) key += `|${o.x},${o.y}`;
+    }
+    if (key === this.decalKey) return;
+    this.decalKey = key;
     // Clean old decals safely
     for (const m of this.shadowMeshes) {
       this.shadowGroup.remove(m);
@@ -1676,15 +1805,20 @@ export class GameRenderer3D {
       geo.rotateX(-Math.PI * 0.5);
       const mesh = new THREE.Mesh(geo, this.shadowDecalMat);
       mesh.position.y = 0.015;
+      mesh.renderOrder = 1;
       this.shadowGroup.add(mesh);
       this.shadowMeshes.push(mesh);
     }
   }
 
   private updateWitnessPath(state: RenderState3D): void {
+    const key = state.witnessPath ? `${state.witnessPath.length}` : '';
+    if (key === this.pathKey) return;
+    this.pathKey = key;
     if (this.witnessLine) {
-      this.fxGroup.remove(this.witnessLine);
+      this.levelFxGroup.remove(this.witnessLine);
       this.witnessLine.geometry.dispose();
+      (this.witnessLine.material as THREE.Material).dispose();
       this.witnessLine = null;
     }
     if (!state.witnessPath || state.witnessPath.length < 2) return;
@@ -1695,7 +1829,7 @@ export class GameRenderer3D {
       new THREE.LineDashedMaterial({ color: 0x72efe2, dashSize: 0.25, gapSize: 0.16, transparent: true, opacity: 0.72 }),
     );
     this.witnessLine.computeLineDistances();
-    this.fxGroup.add(this.witnessLine);
+    this.levelFxGroup.add(this.witnessLine);
   }
 
   public render(state: RenderState3D): void {
@@ -1711,6 +1845,12 @@ export class GameRenderer3D {
     }
 
     const t = state.time;
+    const dt = Math.max(0, Math.min(0.1, t - this.lastTime));
+    this.lastTime = t;
+    const tier = this.governor.frame(state.frameMs);
+    if (tier !== this.tier) this.applyTier(tier);
+    /** part du chemin à faire pendant cette image, la même à 30 et à 165 images par seconde */
+    const ease = (perSecond: number): number => 1 - Math.exp(-perSecond * dt);
 
     // 1. Dynamic daylight palette & sun position
     const sunElev = 0.55 + Math.sin(state.sunAngle) * 0.12;
@@ -1718,7 +1858,7 @@ export class GameRenderer3D {
     const dawnFactor = Math.max(0, Math.cos(state.sunAngle));
     this._tmpColorA.copy(this._skyDusk).lerp(this._skyDawn, dawnFactor * 0.55).lerp(this._skyNoon, dayFactor);
     if (state.flareActive) {
-      this._tmpColorA.lerp(new THREE.Color(0x522a24), 0.35);
+      this._tmpColorA.lerp(this._skyFlare, 0.35);
     }
     this.scene.background = this._tmpColorA;
     this.fog.color.copy(this._tmpColorA);
@@ -1730,8 +1870,9 @@ export class GameRenderer3D {
     const sunScale = state.sunDragging ? 1.24 : state.sunHovering ? 1.12 : state.flareActive ? 1.45 + Math.sin(t * 16) * 0.12 : 1.0;
     this.sunGroup.scale.setScalar(sunScale);
     this.sunHaloMat.color.copy(state.flareActive ? this._sunFlare : this._sunAmber);
-    this.sunHaloMat.opacity = state.flareActive ? 0.65 : state.sunHovering || state.sunDragging ? 0.52 : 0.32;
-    (this.sunCoreMesh.material as THREE.MeshBasicMaterial).color.setHex(state.flareActive ? 0xff9b52 : 0xffe49e);
+    this.sunHaloMat.opacity = state.flareActive ? 0.95 : state.sunHovering || state.sunDragging ? 0.8 : 0.55;
+    // Plus lumineux que le blanc : c'est ce qui déborde en halo.
+    (this.sunCoreMesh.material as THREE.MeshBasicMaterial).color.setHex(state.flareActive ? 0xff9b52 : 0xffe49e).multiplyScalar(this.tier === 2 ? 2.4 : 1.15);
 
     // Directional key light tracks real sun azimuth for true 3D shading!
     this.sunLight.position.set(
@@ -1742,7 +1883,7 @@ export class GameRenderer3D {
     this._tmpColorB.copy(this._sunAmber).lerp(this._sunWarm, dayFactor);
     if (state.flareActive) this._tmpColorB.lerp(this._sunFlare, 0.5);
     this.sunLight.color.copy(this._tmpColorB);
-    this.sunLight.intensity = state.flareActive ? 3.5 : 2.45;
+    this.sunLight.intensity = state.flareActive ? 3.4 : 2.3;
 
     // 2. Subterranean gears & golden dust
     if (!state.reducedMotion) {
@@ -1756,9 +1897,9 @@ export class GameRenderer3D {
 
     // Subtle oblique volumetric sunbeam shafts tracking sun azimuth
     this.sunbeamGroup.rotation.y = -state.sunAngle;
-    this.sunbeamGroup.visible = !state.reducedMotion;
+    this.sunbeamGroup.visible = !state.reducedMotion && this.tier > 0;
     if (!state.reducedMotion) {
-      const targetOp = state.flareActive ? 0.095 : 0.042 + dayFactor * 0.018;
+      const targetOp = state.flareActive ? 0.16 : 0.07 + dayFactor * 0.03;
       for (const child of this.sunbeamGroup.children) {
         const mat = (child as THREE.Mesh).material as THREE.MeshBasicMaterial;
         mat.opacity = targetOp;
@@ -1784,6 +1925,11 @@ export class GameRenderer3D {
       this._camLookTarget.set(0, -0.1, 0.35);
     }
 
+    // Écran plus étroit que la cour : on recule jusqu'à la voir en entier.
+    const back = Math.max(1, 1.4 / this.camera.aspect);
+    this._camPosTarget.multiplyScalar(back);
+    this.fog.density = 0.015 / back;
+
     if (state.shake > 0.01 && !state.reducedMotion) {
       const mag = state.shake * 0.25;
       this._camPosTarget.x += Math.sin(t * 58) * mag;
@@ -1795,8 +1941,8 @@ export class GameRenderer3D {
       this._camLookCurrent.copy(this._camLookTarget);
       this.cameraInitialized = true;
     } else {
-      this.camera.position.lerp(this._camPosTarget, 0.08);
-      this._camLookCurrent.lerp(this._camLookTarget, 0.08);
+      this.camera.position.lerp(this._camPosTarget, ease(5));
+      this._camLookCurrent.lerp(this._camLookTarget, ease(5));
     }
     this.camera.lookAt(this._camLookCurrent);
 
@@ -1816,7 +1962,7 @@ export class GameRenderer3D {
       vis.group.position.set(obs.x * S, 0, obs.y * S);
       if (vis.kind === 'barrier' && vis.gateParts) {
         const targetOpen = state.openBarrierIds.has(obs.id) ? 1 : 0;
-        vis.currentOpenBlend += (targetOpen - vis.currentOpenBlend) * 0.16;
+        vis.currentOpenBlend += (targetOpen - vis.currentOpenBlend) * ease(10.5);
         vis.gateParts.position.y = -vis.currentOpenBlend * (vis.baseHeight + 0.05);
         vis.gateParts.visible = vis.currentOpenBlend < 0.98;
       }
@@ -1835,7 +1981,7 @@ export class GameRenderer3D {
           }
         }
         const targetOp = shouldFade ? 0.34 : 1.0;
-        vis.currentOpacity += (targetOp - vis.currentOpacity) * 0.18;
+        vis.currentOpacity += (targetOp - vis.currentOpacity) * ease(11.9);
         const isTrans = vis.currentOpacity < 0.99;
         for (const fm of vis.fadeMats) {
           if (fm.transparent !== isTrans) {
@@ -1890,7 +2036,7 @@ export class GameRenderer3D {
       let dAng = m.beamAngle - vis.currentAngle;
       while (dAng > Math.PI) dAng -= Math.PI * 2;
       while (dAng < -Math.PI) dAng += Math.PI * 2;
-      vis.currentAngle += dAng * 0.22;
+      vis.currentAngle += dAng * ease(14.9);
       vis.pivot.rotation.y = -vis.currentAngle;
       const isRelayed = Boolean(m.relayedFrom && m.active);
       vis.lensMat.emissive.setHex(isRelayed ? 0x6ef2e6 : 0xffba42);
@@ -1914,19 +2060,15 @@ export class GameRenderer3D {
       }
 
       if (m.active && m.beamLength > 2) {
-        const len = m.beamLength * S;
-        vis.beamMesh.visible = true;
-        vis.beamMesh.position.set(m.x * S, 0.42, m.y * S);
-        vis.beamMesh.rotation.set(-Math.PI * 0.5, 0, -m.beamAngle);
-        vis.beamMesh.scale.set(len, 1, 1);
-        vis.beamMat.color.setHex(isRelayed ? 0xffe69c : 0xffd273);
-        vis.beamMat.opacity = (isRelayed ? 0.44 : 0.36) + Math.sin(t * 8) * 0.06;
+        vis.beam.group.visible = true;
+        vis.beam.group.rotation.y = -m.beamAngle;
+        vis.beam.set(m.beamLength * S, isRelayed, state.reducedMotion ? 0 : t, this.tier === 2);
 
         vis.flareSprite.visible = true;
         vis.flareSprite.position.set(m.beamEnd.x * S, 0.42, m.beamEnd.y * S);
         vis.aimLine.visible = false;
       } else {
-        vis.beamMesh.visible = false;
+        vis.beam.group.visible = false;
         vis.flareSprite.visible = false;
         vis.aimLine.visible = true;
         const pos = vis.aimLine.geometry.attributes.position as THREE.BufferAttribute;
@@ -2086,10 +2228,23 @@ export class GameRenderer3D {
     // 13. Witness hint path (Infinite Architect)
     this.updateWitnessPath(state);
 
-    this.renderer.render(this.scene, this.camera);
+    if (this.composer) this.composer.render();
+    else this.renderer.render(this.scene, this.camera);
   }
 
   public dispose(): void {
+    this.shared.clear();
+    this.mirrorVisuals.forEach((v) => v.beam.dispose());
+    this.clearGroup(this.levelFxGroup);
+    this.composer?.dispose();
+    this.bloom?.dispose();
+    this.scenePass?.dispose();
+    for (const m of [this.contactMat, this.blobMat]) {
+      m?.map?.dispose();
+      m?.dispose();
+    }
+    this.glowTex?.dispose();
+    this.blobGeo.dispose();
     this.clearGroup(this.envGroup);
     this.clearGroup(this.dynamicGroup);
     this.clearGroup(this.trackGroup);
@@ -2128,6 +2283,8 @@ export class GameRenderer3D {
     this.envRT?.dispose();
 
     if (this.renderer) {
+      this.renderer.domElement.removeEventListener('webglcontextlost', this.handleContextLost);
+      this.renderer.domElement.removeEventListener('webglcontextrestored', this.handleContextRestored);
       this.renderer.dispose();
       this.renderer.domElement.remove();
       this.renderer = null;
