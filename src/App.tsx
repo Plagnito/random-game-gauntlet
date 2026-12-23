@@ -13,6 +13,7 @@ import {
   Languages,
   Lock,
   Pause,
+  PencilRuler,
   Play,
   RefreshCw,
   RotateCcw,
@@ -33,6 +34,8 @@ import type { BoardRow } from './hosted/api';
 import { LEVELS } from './game/levels';
 import { getStageRecord, totalStarsEarned } from './game/storage';
 import { GameMode, HudSnapshot } from './game/types';
+import { EditorView } from './editor/EditorView';
+import { decodeDraft, Draft, emptyDraft, encodeDraft, isCourtLink, toLevel } from './editor/format';
 import { Lang, preferredLang, seconds, text, TextKey, TextValues } from './i18n';
 import { keyLabel, keyValues, watchKeyboard } from './keyboard';
 
@@ -61,6 +64,9 @@ export default function App() {
   const [seedInput, setSeedInput] = useState('');
   const [copiedSeed, setCopiedSeed] = useState(false);
   const [showBoard, setShowBoard] = useState(false);
+  const [showEditor, setShowEditor] = useState(false);
+  const [draft, setDraft] = useState<Draft>(emptyDraft);
+  const [shared, setShared] = useState<Draft | 'broken' | null>(null);
   const [unlockAllPreview, setUnlockAllPreview] = useState(false);
 
   useEffect(() => {
@@ -86,6 +92,29 @@ export default function App() {
       engineRef.current = null;
     };
   }, []);
+
+  // Une cour partagée tient tout entière dans l'ancre du lien.
+  useEffect(() => {
+    const read = () => {
+      if (isCourtLink(window.location.hash)) setShared(decodeDraft(window.location.hash) ?? 'broken');
+    };
+    read();
+    window.addEventListener('hashchange', read);
+    return () => window.removeEventListener('hashchange', read);
+  }, []);
+
+  const playDraft = (d: Draft) => {
+    setDraft(d);
+    setShared(null);
+    setShowEditor(false);
+    engineRef.current?.startCustom(toLevel(d), encodeDraft(d));
+  };
+  const openEditor = (d = draft) => {
+    setDraft(d);
+    setShared(null);
+    engineRef.current?.goToTitle();
+    setShowEditor(true);
+  };
 
   const handleStart = (stageId?: number, modeOverride?: GameMode) => {
     setShowStages(false);
@@ -138,6 +167,7 @@ export default function App() {
 
   const totalStars = hud ? totalStarsEarned(hud.save) : 0;
   const maxStars = LEVELS.length * 3;
+  const stageName = !hud ? '' : hud.custom ? hud.stageTitle || t('edit.untitled') : `${hud.stageRoman}. ${td(hud.stageTitle)}`;
   const isPlaying = hud?.phase === 'PLAYING';
   const isTitle = hud?.phase === 'TITLE';
   const isArchitect = hud?.mode === 'ARCHITECT' && Boolean(hud.architect);
@@ -168,7 +198,7 @@ export default function App() {
             <span className="truncate text-sm font-medium text-[#D8E2EC]">
               {isArchitect && hud.architect
                 ? `${td(`diff.${hud.architect.difficulty}`)} · ${td(hud.stageTitle)}`
-                : `${hud.stageRoman}. ${td(hud.stageTitle)}`}
+                : stageName}
             </span>
             {isArchitect && hud.architect && (
               <button
@@ -705,6 +735,14 @@ export default function App() {
               >
                 {t('title.stages')}
               </button>
+              <button
+                type="button"
+                onClick={() => openEditor()}
+                className="flex h-11 items-center gap-2 whitespace-nowrap rounded-md border border-[#C89A47]/42 bg-[#121C27]/92 px-5 text-sm font-medium text-[#EBDDC0] transition-colors hover:bg-[#1E2D3E]"
+              >
+                <PencilRuler className="h-4 w-4 text-[#E7B962]" />
+                {t('title.editor')}
+              </button>
             </div>
 
             {/* Quiet unboxed metadata */}
@@ -873,6 +911,40 @@ export default function App() {
         <BoardPanel board={daily.board} lang={lang} t={t} solved={daily.solved} onRace={raceGhost} onClose={() => setShowBoard(false)} onPlay={() => void handleLaunchDaily()} />
       )}
 
+      {/* COUR REÇUE PAR UN LIEN */}
+      {hud && shared && !showEditor && (
+        <div className="fixed inset-0 z-40 flex items-center justify-center bg-[#0B121A]/86 p-4">
+          <div role="dialog" aria-label={t('shared.title')} className="animate-umbra-in w-full max-w-sm rounded-lg border border-[#C89A47]/38 bg-[#15202D] p-6 text-center">
+            <p className="text-[11px] uppercase tracking-[0.14em] text-[#E7B962]">{t('shared.title')}</p>
+            {shared === 'broken' ? (
+              <p className="mt-3 text-sm leading-relaxed text-[#D4DFEA]">{t('shared.broken')}</p>
+            ) : (
+              <>
+                <h2 className="font-display mt-2 break-words text-2xl font-semibold text-[#F2ECE0]">{shared.title || t('edit.untitled')}</h2>
+                <p className="mt-2 text-xs text-[#9EB2C4]">{t('shared.note')}</p>
+              </>
+            )}
+            <div className="mt-5 flex flex-wrap justify-center gap-2.5">
+              {shared !== 'broken' && (
+                <>
+                  <button type="button" onClick={() => playDraft(shared)} className="h-10 rounded-md bg-[#2B9D94] px-6 text-sm font-semibold text-[#F4FFFD] hover:bg-[#35B2A8]">
+                    {t('title.play')}
+                  </button>
+                  <button type="button" onClick={() => openEditor(shared)} className="h-10 rounded-md border border-white/15 px-4 text-sm font-medium text-[#E5DAC5] hover:bg-white/10">
+                    {t('shared.edit')}
+                  </button>
+                </>
+              )}
+              <button type="button" onClick={() => setShared(null)} className="h-10 rounded-md px-3 text-sm font-medium text-[#9EB2C4] hover:text-[#F2ECE0]">
+                {t('stages.close')}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {showEditor && <EditorView lang={lang} t={t} draft={draft} onDraft={setDraft} onClose={() => setShowEditor(false)} onPlay={playDraft} />}
+
       {/* STAGE SELECTOR */}
       {hud && showStages && (
         <div className="fixed inset-0 z-30 flex items-center justify-center bg-[#0B121A]/86 p-4">
@@ -988,7 +1060,7 @@ export default function App() {
             <p className="mt-1 text-xs text-[#9EB2C4]">
               {isArchitect && hud.architect
                 ? `${t(`diff.${hud.architect.difficulty}`)} · ${td(hud.stageTitle)} · ${hud.architect.seed}`
-                : `${hud.stageRoman}. ${td(hud.stageTitle)}`}
+                : stageName}
             </p>
 
             <div className="mt-5 space-y-4 border-y border-white/10 py-4 text-xs">
@@ -1144,6 +1216,11 @@ export default function App() {
               >
                 {t('pause.resume')}
               </button>
+              {hud.custom && (
+                <button type="button" onClick={() => openEditor()} className="h-9 w-full rounded-md border border-[#C89A47]/42 text-xs font-medium text-[#EBDDC0] hover:bg-white/10">
+                  {t('edit.back')}
+                </button>
+              )}
               <div className="grid grid-cols-2 gap-2">
                 <button
                   type="button"
@@ -1312,7 +1389,7 @@ export default function App() {
             <p className="mt-1 text-xs text-[#9EB2C4]">
               {isVersus && hud.versus
                 ? `${t('duel.score', { a: hud.versus.p1Wins, b: hud.versus.p2Wins })} (${t('hud.bestOf', { n: hud.versus.bestOf })})`
-                : `${hud.stageRoman}. ${td(hud.stageTitle)}${hud.stageSummary.isNewBestTime ? ` · ${t('clear.newBest')}` : ''}`}
+                : `${stageName}${hud.stageSummary.isNewBestTime ? ` · ${t('clear.newBest')}` : ''}`}
             </p>
 
             {!isVersus && (
@@ -1369,7 +1446,15 @@ export default function App() {
                 </>
               ) : (
                 <>
-                  {hud.phase === 'STAGE_CLEAR' ? (
+                  {hud.custom ? (
+                    <button
+                      type="button"
+                      onClick={() => openEditor()}
+                      className="h-10 whitespace-nowrap rounded-md bg-[#2B9D94] px-6 text-sm font-semibold text-[#F4FFFD] hover:bg-[#35B2A8]"
+                    >
+                      {t('edit.back')}
+                    </button>
+                  ) : hud.phase === 'STAGE_CLEAR' ? (
                     <button
                       type="button"
                       onClick={() => engineRef.current?.nextStage()}

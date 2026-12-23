@@ -73,6 +73,8 @@ export class UmbraEngine {
   private generationError?: HudSnapshot['generationError'];
   private generating = false;
   private dailyDay = '';
+  /** La cour de l'éditeur ou d'un lien ; `key` : son lien, qui la distingue d'une autre. */
+  private custom: { level: LevelDef; key: string } | null = null;
   // Fantômes de la visite : le meilleur essai de chaque cour, et un adversaire choisi pour la cour du jour.
   private bestRuns = new Map<string, GhostTrack>();
   private rival: { day: string; track: GhostTrack } | null = null;
@@ -181,6 +183,7 @@ export class UmbraEngine {
   /** Ce qui distingue une cour d'une autre pour comparer deux essais ; null à deux. */
   private runKey(): string | null {
     if (this.isTwoPlayer()) return null;
+    if (this.custom) return `custom ${this.custom.key}`;
     const gen = this.mode === 'ARCHITECT' ? this.architectResult : undefined;
     return gen ? `${gen.difficulty} ${gen.seed}` : `${this.mode} ${this.level.id}`;
   }
@@ -235,6 +238,7 @@ export class UmbraEngine {
     if (mode) this.mode = mode;
     if (this.mode === 'ARCHITECT') this.mode = 'STANDARD';
     this.cancelGeneration();
+    this.custom = null;
     this.architectResult = undefined;
     this.generationError = undefined;
     const target = stageId ? stageId - 1 : Math.max(0, (this.save.lastStage || 1) - 1);
@@ -242,6 +246,19 @@ export class UmbraEngine {
     this.phase = 'PLAYING';
     this.save.lastStage = this.level.id;
     persistSaveData(this.save);
+    this.emitSnapshot(true);
+  }
+
+  /** Joue une cour de l'éditeur ou d'un lien, seul et sans rien ajouter aux records. */
+  public startCustom(level: LevelDef, key: string): void {
+    this.sound.unlock();
+    this.cancelGeneration();
+    this.architectResult = undefined;
+    this.generationError = undefined;
+    this.mode = 'STANDARD';
+    this.custom = { level, key };
+    this.loadLevel(0, true, level);
+    this.phase = 'PLAYING';
     this.emitSnapshot(true);
   }
 
@@ -258,6 +275,7 @@ export class UmbraEngine {
       const gen = await requestCourtyard({ difficulty: this.architectDifficulty, seed });
       if (this.disposed || !gen || ticket !== this.generation) return false;
       this.architectResult = gen;
+      this.custom = null;
       this.mode = 'ARCHITECT';
       this.loadLevel(0, true, gen.level);
       this.phase = 'PLAYING';
@@ -347,6 +365,8 @@ export class UmbraEngine {
     }
     if (this.mode === 'ARCHITECT' && this.architectResult) {
       this.loadLevel(0, true, this.architectResult.level);
+    } else if (this.custom) {
+      this.loadLevel(0, true, this.custom.level);
     } else {
       this.loadLevel(this.currentStageIndex);
     }
@@ -376,6 +396,10 @@ export class UmbraEngine {
   }
 
   public nextStage(): void {
+    if (this.custom) {
+      this.restartStage();
+      return;
+    }
     this.sound.unlock();
     if (this.currentStageIndex + 1 < LEVELS.length) {
       this.loadLevel(this.currentStageIndex + 1);
@@ -395,6 +419,7 @@ export class UmbraEngine {
 
   public goToTitle(): void {
     this.cancelGeneration();
+    this.custom = null;
     this.architectResult = undefined;
     this.showHintPath = false;
     this.loadLevel(5, false);
@@ -1141,6 +1166,13 @@ export class UmbraEngine {
     const gotParTime = this.sim.elapsed <= this.level.parTime;
     const starsEarned = 1 + (gotAllMotes ? 1 : 0) + (gotParTime ? 1 : 0);
 
+    if (this.custom) {
+      this.stageSummary = { time: this.sim.elapsed, parTime: this.level.parTime, starsEarned, gotClear: true, gotAllMotes, gotParTime, motesCollected, motesTotal, sunRotatedDeg: rotatedDeg, isNewBestTime: false };
+      this.phase = 'STAGE_CLEAR';
+      this.emitSnapshot(true);
+      return;
+    }
+
     const prev = getStageRecord(this.save, this.level.id);
     const isNewBestTime = prev.bestTime === null || this.sim.elapsed < prev.bestTime;
 
@@ -1399,6 +1431,7 @@ export class UmbraEngine {
         id: this.levelGenCounter,
         daily: this.playedDay(),
       },
+      custom: this.custom !== null,
       ghost: { on: this.save.ghost, track: this.ghost && { name: this.ghost.track.name, seconds: this.ghost.track.seconds } },
       generating: this.generating,
       generationError: this.generationError,

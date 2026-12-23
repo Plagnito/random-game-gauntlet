@@ -339,6 +339,8 @@ export interface HudSnapshot {
   quality: { choice: 'auto' | 'high' | 'low'; tier: 0 | 1 | 2 };
   /** la partie en cours : son numéro change à chaque départ ; `daily` : le jour, si c'est la cour du jour */
   run: { id: number; daily: string | null };
+  /** une cour de l'éditeur ou d'un lien : ni record, ni niveau suivant */
+  custom: boolean;
   /** le fantôme ; `track` : celui qui court dans la partie en cours */
   ghost: { on: boolean; track: { name: string | null; seconds: number } | null };
   /** une cour est en construction */
