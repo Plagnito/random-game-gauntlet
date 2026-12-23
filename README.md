@@ -48,5 +48,10 @@ npm run dev              # Launches Vite dev server on port 3000
 npm run lint             # TypeScript strict type check (tsc --noEmit)
 npm run build            # Production Vite bundle
 npm run test:geometry    # Analytical shadow, mirror relay, plate/barrier & 9-stage checks
+npm run test:sim         # Fixed-step simulation: same game at 30/60/165 fps, exact replay, input validation
 npm run test:architect   # Determinism, daily seed, solver, plate/barrier & 600-seed stress benchmark
 ```
+
+### Simulation
+
+The game logic lives in `src/game/sim.ts` and advances by fixed steps of 1/120 s, without Three.js, sound or a clock. `src/game/clock.ts` feeds it with time-stamped inputs, so the same inputs give the same game at any frame rate, and the renderer interpolates between two steps. A recording (`Recording`) is the list of inputs; `replay()` plays it back exactly, in a browser or under Node. Nothing in that path uses `Math.sin`, `Math.atan2` or `Math.hypot`, whose last bit depends on the browser: use `src/game/detmath.ts`.

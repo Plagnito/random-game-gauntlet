@@ -1,3 +1,4 @@
+import { cos, hypot, sin } from './detmath';
 import { CourtyardBounds, MirrorDef, MirrorState, PlateDef, PlateState, RectObstacle, Vec2, WORLD } from './types';
 
 /**
@@ -40,7 +41,7 @@ export function angleDiff(from: number, to: number): number {
 }
 
 export function dist(a: Vec2, b: Vec2): number {
-  return Math.hypot(b.x - a.x, b.y - a.y);
+  return hypot(b.x - a.x, b.y - a.y);
 }
 
 export function distSq(a: Vec2, b: Vec2): number {
@@ -55,8 +56,8 @@ export function distSq(a: Vec2, b: Vec2): number {
  */
 export function getSunRayDir(sunAngle: number): Vec2 {
   return {
-    x: -Math.cos(sunAngle),
-    y: -Math.sin(sunAngle),
+    x: -cos(sunAngle),
+    y: -sin(sunAngle),
   };
 }
 
@@ -211,8 +212,8 @@ export function isPointInCastShadow(
   ignoreId?: string,
 ): boolean {
   const towardSun = {
-    x: Math.cos(sunAngle),
-    y: Math.sin(sunAngle),
+    x: cos(sunAngle),
+    y: sin(sunAngle),
   };
   for (let i = 0; i < obstacles.length; i++) {
     const obs = obstacles[i];
@@ -229,7 +230,7 @@ export function isPointInCastShadow(
 export function hasLineOfSight(a: Vec2, b: Vec2, obstacles: RectObstacle[]): boolean {
   const dx = b.x - a.x;
   const dy = b.y - a.y;
-  const length = Math.hypot(dx, dy);
+  const length = hypot(dx, dy);
   if (length < 1e-4) return true;
   const dir = { x: dx / length, y: dy / length };
   for (let i = 0; i < obstacles.length; i++) {
@@ -269,7 +270,7 @@ export function computeMirrors(
   const states: MirrorState[] = mirrors.map((m) => {
     const origin = { x: m.x, y: m.y };
     const shaded = isPointInCastShadow(origin, sunAngle, obstacles);
-    const dir = { x: Math.cos(m.beamAngle), y: Math.sin(m.beamAngle) };
+    const dir = { x: cos(m.beamAngle), y: sin(m.beamAngle) };
     let beamLength = intersectRayBounds(origin, dir, bounds);
     let blockedBy: string | undefined;
 
@@ -326,11 +327,11 @@ export function pointToSegmentDist(p: Vec2, a: Vec2, b: Vec2): number {
   const vx = b.x - a.x;
   const vy = b.y - a.y;
   const lenSq = vx * vx + vy * vy;
-  if (lenSq < 1e-6) return Math.hypot(p.x - a.x, p.y - a.y);
+  if (lenSq < 1e-6) return hypot(p.x - a.x, p.y - a.y);
   const t = clamp(((p.x - a.x) * vx + (p.y - a.y) * vy) / lenSq, 0, 1);
   const px = a.x + t * vx;
   const py = a.y + t * vy;
-  return Math.hypot(p.x - px, p.y - py);
+  return hypot(p.x - px, p.y - py);
 }
 
 export function isPointInMirrorBeam(point: Vec2, mirrors: MirrorState[], pad = 0): boolean {
