@@ -6,14 +6,22 @@ import {
   evaluatePlatesAndBarriers,
   rectsOverlap,
 } from '../geometry';
+import { LEVELS } from '../levels';
 import { WORLD } from '../types';
 import {
+  createFreshSeed,
   DifficultyFamily,
+  finishWithoutTurning,
+  GENERATOR_VERSION,
   generateCourtyard,
   getDailySeed,
+  MIN_TURN_DEG,
+  minTurnDeg,
+  parisDay,
   hashSeed,
   normalizeSeed,
   SeededRng,
+  SeedVersionError,
   solveLevel,
   SUN_STEP_RAD,
   verifyWitnessReplay,
@@ -38,14 +46,31 @@ function assert(cond: boolean, msg: string): void {
 
   assert(JSON.stringify(seqA) === JSON.stringify(seqB), 'PRNG must reproduce identical sequence for same seed');
   assert(JSON.stringify(seqA) !== JSON.stringify(seqC), 'PRNG must diverge for different seeds');
-  assert(normalizeSeed('  arch-ab12 cd  ') === 'ARCH-AB12CD', 'Seed normalization should strip spaces and uppercase');
+  assert(normalizeSeed('  arch-ab12 cd  ') === `U${GENERATOR_VERSION}-ARCH-AB12CD`, 'Seed normalization should strip spaces and uppercase');
   assert(hashSeed('SUN-TEMPLE') === hashSeed('SUN-TEMPLE'), 'hashSeed must be deterministic');
-  assert(getDailySeed(new Date('2026-12-18T12:00:00Z')) === getDailySeed(new Date('2026-12-18T20:00:00Z')), 'Daily seed must be deterministic for same calendar day');
-  assert(getDailySeed(new Date('2026-12-18T12:00:00Z')) !== getDailySeed(new Date('2026-12-19T12:00:00Z')), 'Daily seed must change on a new day');
+  // Le jour change à minuit à Paris, pas à minuit chez le joueur ni en temps universel.
+  assert(parisDay(new Date('2026-12-18T22:59:00Z')) === '2026-12-18', 'Winter: 23:59 in Paris');
+  assert(parisDay(new Date('2026-12-18T23:00:00Z')) === '2026-12-19', 'Winter: midnight in Paris');
+  assert(parisDay(new Date('2026-07-01T22:00:00Z')) === '2026-07-02', 'Summer: midnight in Paris');
+  assert(getDailySeed('2026-12-18') === getDailySeed('2026-12-18'), 'Daily seed must be deterministic');
+  assert(getDailySeed('2026-12-18') !== getDailySeed('2026-12-19'), 'Daily seed must change on a new day');
+  // Les graines portent la version du générateur ; celles d'avant sont refusées, pas réinterprétées.
+  const v = `U${GENERATOR_VERSION}-`;
+  assert(getDailySeed().startsWith(v) && createFreshSeed().startsWith(v), 'Every seed carries the version');
+  assert(normalizeSeed(createFreshSeed()).length > 10 && normalizeSeed(getDailySeed()) === getDailySeed(), 'Own seeds round-trip');
+  for (const old of ['ARCH-7K4M-9P2Q', 'day-261218-abcd', 'U1-TEMPLE', `U${GENERATOR_VERSION + 1}-TEMPLE`]) {
+    let refused = false;
+    try {
+      normalizeSeed(old);
+    } catch (err) {
+      refused = err instanceof SeedVersionError;
+    }
+    assert(refused, `${old} must be refused as another version`);
+  }
 
   // Same seed + difficulty produces identical level, layout, and witness metrics
-  const g1 = generateCourtyard({ seed: 'ARCH-DEMO-7K4M', difficulty: 'ECLIPSE' });
-  const g2 = generateCourtyard({ seed: 'ARCH-DEMO-7K4M', difficulty: 'ECLIPSE' });
+  const g1 = generateCourtyard({ seed: 'DEMO-7K4M', difficulty: 'ECLIPSE' });
+  const g2 = generateCourtyard({ seed: 'DEMO-7K4M', difficulty: 'ECLIPSE' });
   assert(g1.archetype === g2.archetype, 'Archetype mismatch for identical seed');
   assert(g1.level.startSunAngle === g2.level.startSunAngle, 'Sun angle mismatch for identical seed');
   assert(
@@ -60,7 +85,7 @@ function assert(cond: boolean, msg: string): void {
   );
 
   // Different seeds produce meaningful variation
-  const g3 = generateCourtyard({ seed: 'ARCH-DIFF-9P2Q', difficulty: 'ECLIPSE' });
+  const g3 = generateCourtyard({ seed: 'DIFF-9P2Q', difficulty: 'ECLIPSE' });
   const differentLayout =
     JSON.stringify(g1.level.obstacles) !== JSON.stringify(g3.level.obstacles) ||
     g1.level.playerStart.x !== g3.level.playerStart.x ||
@@ -173,6 +198,21 @@ function assert(cond: boolean, msg: string): void {
   const wPlate = solveLevel(plateLevel, 10000);
   assert(wPlate.solved && wPlate.replayVerified, `Solver must solve & verify shade-plate barrier puzzle (err=${wPlate.replayError})`);
   assert(wPlate.sunRotations >= 1, 'Barrier puzzle must require turning the sun to shade the plate');
+  assert(minTurnDeg(plateLevel) > 0, 'Barrier puzzle: proven impossible with a still sun');
+
+  // Et l'inverse : sans barrière, le robot traverse la cour en vrai, soleil immobile.
+  const open = { ...plateLevel, plates: undefined, obstacles: plateLevel.obstacles.filter((o) => o.kind !== 'barrier') };
+  assert(minTurnDeg(open) === 0, 'No barrier: nothing proves a turn is needed');
+  assert(finishWithoutTurning(open).answer === 'yes', 'No barrier: the robot finishes with a still sun');
+}
+
+// Le niveau I enseigne la rotation : impossible sans elle, facile avec.
+{
+  const first = LEVELS[0];
+  assert(finishWithoutTurning(first).answer === 'no', 'Court I must need the sun');
+  const w = solveLevel(first, 20000);
+  assert(w.solved && w.replayVerified, `Court I must be solvable (${w.replayError})`);
+  assert(w.sunRotations <= 2, `Court I must stay easy: ${w.sunRotations} turns`);
 }
 
 // =========================================================================
@@ -207,11 +247,12 @@ const familyStats: Record<
     withMirrors: number;
     withPlinths: number;
     withSentinels: number;
+    minDeg: number;
   }
 > = {
-  DUSK: { accepted: 0, failed: 0, avgScore: 0, avgSteps: 0, avgSunTurns: 0, avgAttempts: 0, avgMs: 0, worstMs: 0, avgStates: 0, maxStates: 0, withMirrors: 0, withPlinths: 0, withSentinels: 0 },
-  ECLIPSE: { accepted: 0, failed: 0, avgScore: 0, avgSteps: 0, avgSunTurns: 0, avgAttempts: 0, avgMs: 0, worstMs: 0, avgStates: 0, maxStates: 0, withMirrors: 0, withPlinths: 0, withSentinels: 0 },
-  OBSIDIAN: { accepted: 0, failed: 0, avgScore: 0, avgSteps: 0, avgSunTurns: 0, avgAttempts: 0, avgMs: 0, worstMs: 0, avgStates: 0, maxStates: 0, withMirrors: 0, withPlinths: 0, withSentinels: 0 },
+  DUSK: { accepted: 0, failed: 0, avgScore: 0, avgSteps: 0, avgSunTurns: 0, avgAttempts: 0, avgMs: 0, worstMs: 0, avgStates: 0, maxStates: 0, withMirrors: 0, withPlinths: 0, withSentinels: 0, minDeg: Infinity },
+  ECLIPSE: { accepted: 0, failed: 0, avgScore: 0, avgSteps: 0, avgSunTurns: 0, avgAttempts: 0, avgMs: 0, worstMs: 0, avgStates: 0, maxStates: 0, withMirrors: 0, withPlinths: 0, withSentinels: 0, minDeg: Infinity },
+  OBSIDIAN: { accepted: 0, failed: 0, avgScore: 0, avgSteps: 0, avgSunTurns: 0, avgAttempts: 0, avgMs: 0, worstMs: 0, avgStates: 0, maxStates: 0, withMirrors: 0, withPlinths: 0, withSentinels: 0, minDeg: Infinity },
 };
 
 const suiteStart = performance.now();
@@ -246,6 +287,13 @@ for (const diff of FAMILIES) {
       const startLight = evaluateLightExposure(res.level.playerStart, res.level.startSunAngle, startEval.activeObstacles, startEval.mirrors);
       assert(!startLight.isLit, `${seed}: start must be shaded`);
       assert(dist(res.level.playerStart, res.level.gate) > 200, `${seed}: gate too close to start`);
+
+      // Tourner est nécessaire : preuve par la barrière, puis essai du robot soleil bloqué sur un échantillon.
+      const need = minTurnDeg(res.level);
+      assert(need === res.minTurnDeg && need >= MIN_TURN_DEG[diff] && need <= 180, `${seed}: proven turn ${need}°`);
+      assert(res.witness.sunRotations >= FAMILIES.indexOf(diff) + 1, `${seed}: only ${res.witness.sunRotations} turns`);
+      if (i % 10 === 0) assert(finishWithoutTurning(res.level).answer === 'no', `${seed}: finishable with a still sun`);
+      fs.minDeg = Math.min(fs.minDeg, need);
 
       // Check witness sun angle steps match canonical SUN_STEP_RAD
       for (const act of res.witness.actions) {
@@ -309,7 +357,7 @@ for (const diff of FAMILIES) {
   const fs = familyStats[diff];
   const n = Math.max(1, fs.accepted);
   console.log(
-    `${diff.padEnd(8)} | ok=${fs.accepted} fail=${fs.failed} | avgScore=${(fs.avgScore / n).toFixed(1)} | avgSteps=${(fs.avgSteps / n).toFixed(1)} | avgSunTurns=${(fs.avgSunTurns / n).toFixed(1)} | avgAttempts=${(fs.avgAttempts / n).toFixed(2)} | avgMs=${(fs.avgMs / n).toFixed(1)}ms (max ${fs.worstMs.toFixed(1)}ms) | avgStates=${Math.round(fs.avgStates / n)} (max ${fs.maxStates}) | mirrors=${fs.withMirrors} plinths=${fs.withPlinths} sentinels=${fs.withSentinels}`,
+    `${diff.padEnd(8)} | ok=${fs.accepted} fail=${fs.failed} | avgScore=${(fs.avgScore / n).toFixed(1)} | avgSteps=${(fs.avgSteps / n).toFixed(1)} | avgSunTurns=${(fs.avgSunTurns / n).toFixed(1)} (proven min ${fs.minDeg}°) | avgAttempts=${(fs.avgAttempts / n).toFixed(2)} | avgMs=${(fs.avgMs / n).toFixed(1)}ms (max ${fs.worstMs.toFixed(1)}ms) | avgStates=${Math.round(fs.avgStates / n)} (max ${fs.maxStates}) | mirrors=${fs.withMirrors} plinths=${fs.withPlinths} sentinels=${fs.withSentinels}`,
   );
 }
 

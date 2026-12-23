@@ -4,6 +4,7 @@ import {
   dist,
   evaluateLightExposure,
   evaluatePlatesAndBarriers,
+  Rect,
   rectsOverlap,
 } from '../geometry';
 import {
@@ -19,19 +20,20 @@ import {
 } from '../types';
 import { createFreshSeed, normalizeSeed, SeededRng } from './prng';
 import { assessDifficulty, solveLevel } from './solver';
+import { minTurnDeg } from './turns';
 import {
-  ARCHETYPE_LABELS,
   ArchetypeId,
   DifficultyFamily,
   GeneratedCourtyard,
   GenerationOptions,
   GRID_STEP,
+  MIN_TURN_DEG,
   RejectionReason,
   SUN_HOURS,
   SUN_STEP_RAD,
 } from './types';
 
-const DEFAULT_MAX_ATTEMPTS = 28;
+const DEFAULT_MAX_ATTEMPTS = 40;
 const DEFAULT_MAX_STATES = 12000;
 
 const DUSK_ARCHETYPES: ArchetypeId[] = [
@@ -59,15 +61,8 @@ const OBSIDIAN_ARCHETYPES: ArchetypeId[] = [
   'equinox_vault',
 ];
 
-const COURT_TITLES: Record<ArchetypeId, string[]> = {
-  broken_colonnade: ['Broken Colonnade', 'Split Portico', 'Silent Arcade'],
-  four_obelisks: ['Four Obelisks', 'Meridian Quadrangle', 'Sunstone Court'],
-  sunken_atrium: ['Sunken Atrium', 'Cloister Basin', 'Inner Sanctuary'],
-  mirrored_gallery: ['Mirrored Gallery', 'Heliostat Hall', 'Amber Nave'],
-  turning_observatory: ['Turning Observatory', 'Astrolabe Ring', 'Solar Orrery'],
-  false_eclipse: ['False Eclipse', 'Gnomon Keep', 'Penumbra Vault'],
-  equinox_vault: ['Equinox Vault', 'Brass Threshold', 'Solstice Lock'],
-};
+/** Chaque tracé a trois noms possibles, dans la table des textes : `court.<tracé>.<0 à 2>`. */
+const TITLES_PER_COURT = 3;
 
 interface CandidateLayout {
   bounds: CourtyardBounds;
@@ -108,6 +103,98 @@ function getBounds(rng: SeededRng, difficulty: DifficultyFamily): CourtyardBound
   };
 }
 
+interface GateRoom {
+  obstacles: RectObstacle[];
+  barrierId: string;
+  keepClear: Rect;
+  contains: (pt: Vec2) => boolean;
+}
+
+/** Un réduit dans un coin de la cour : deux murs, et une barrière pour seule entrée. */
+function buildGateRoom(rng: SeededRng, bounds: CourtyardBounds): GateRoom {
+  const sx = rng.chance(0.5) ? 1 : -1;
+  const sy = rng.chance(0.5) ? 1 : -1;
+  const doorOnSide = rng.chance(0.5);
+  const room = 110;
+  const thick = 28;
+  const door = 90;
+  // Tout est posé dans le coin haut droit, puis retourné. `along` part du bord de la cour vers l'intérieur.
+  const outer = room + thick;
+  const piece = (id: string, vertical: boolean, from: number, to: number, kind: RectObstacle['kind']): RectObstacle => {
+    const mid = (from + to) / 2;
+    const across = room + thick / 2;
+    return {
+      id,
+      x: sx * (bounds.halfW - (vertical ? across : mid)),
+      y: sy * (bounds.halfH - (vertical ? mid : across)),
+      w: vertical ? thick : to - from,
+      h: vertical ? to - from : thick,
+      height: kind === 'barrier' ? 48 : 44,
+      kind,
+    };
+  };
+  const obstacles = [
+    piece('gr-door', doorOnSide, 0, door, 'barrier'),
+    piece('gr-post', doorOnSide, door + 2, outer, 'wall'),
+    piece('gr-wall', !doorOnSide, 0, room - 2, 'wall'),
+  ];
+  const pad = outer + 36;
+  return {
+    obstacles,
+    barrierId: 'gr-door',
+    keepClear: { x: sx * (bounds.halfW - pad / 2), y: sy * (bounds.halfH - pad / 2), w: pad, h: pad },
+    contains: (pt) => sx * pt.x > bounds.halfW - outer && sy * pt.y > bounds.halfH - outer,
+  };
+}
+
+/**
+ * Choisit la dalle qui commande la barrière et l'heure de départ : à cette heure, et jusqu'à l'angle voulu
+ * de part et d'autre, la dalle ne s'active pas. Au-delà de 120°, la rotation devient une corvée.
+ */
+function pickLock(
+  rng: SeededRng,
+  difficulty: DifficultyFamily,
+  bounds: CourtyardBounds,
+  obstacles: RectObstacle[],
+  mirrors: MirrorDef[],
+  spots: Vec2[],
+  barrierId: string,
+): { plate: PlateDef; startSunHour: number } | null {
+  const SAMPLES = 72;
+  const perHour = SAMPLES / SUN_HOURS;
+  const near = Math.ceil((MIN_TURN_DEG[difficulty] * SAMPLES) / 360);
+  const layouts = plinthLayouts(obstacles);
+  const pool = rng.shuffle(spots.filter((pt) => Math.abs(pt.x) < bounds.halfW - 50 && Math.abs(pt.y) < bounds.halfH - 50)).slice(0, 36);
+  for (const pt of pool) {
+    // Une dalle d'ombre d'abord : la faire couvrir par l'ombre d'un pilier se lit mieux.
+    for (const kind of rng.chance(0.7) ? (['shade_plate', 'sun_plate'] as const) : (['sun_plate', 'shade_plate'] as const)) {
+      const plate: PlateDef = { id: 'pl-gate', x: pt.x, y: pt.y, radius: 24, kind, targetBarrierId: barrierId };
+      const open: boolean[] = [];
+      for (let i = 0; i < SAMPLES; i++) {
+        const angle = (i * Math.PI * 2) / SAMPLES;
+        open.push(layouts.some((o) => evaluatePlatesAndBarriers([plate], o, angle, mirrors, bounds).openBarrierIds.has(barrierId)));
+      }
+      const hours: number[] = [];
+      for (let h = 0; h < SUN_HOURS; h++) {
+        const at = (k: number): boolean => open[(((h * perHour + k) % SAMPLES) + SAMPLES) % SAMPLES];
+        let gap = 0;
+        while (gap <= SAMPLES / 2 && !at(gap) && !at(-gap)) gap++;
+        if (gap >= near && gap * (360 / SAMPLES) <= 120) hours.push(h);
+      }
+      if (hours.length > 0) return { plate, startSunHour: rng.pick(hours) };
+    }
+  }
+  return null;
+}
+
+/** Les cours possibles selon la place du socle sur son rail. */
+function plinthLayouts(obstacles: RectObstacle[]): RectObstacle[][] {
+  const i = obstacles.findIndex((o) => o.movable && o.track);
+  if (i < 0) return [obstacles];
+  const { axis, stops } = obstacles[i].track!;
+  return stops.map((s) => obstacles.map((o, j) => (j === i ? { ...o, [axis]: s } : o)));
+}
+
 /**
  * Builds a candidate architectural layout for the specified archetype and difficulty.
  */
@@ -116,11 +203,9 @@ function constructCandidate(
   difficulty: DifficultyFamily,
   archetype: ArchetypeId,
   attempt: number,
-): CandidateLayout {
+): CandidateLayout | null {
   const bounds = getBounds(rng, difficulty);
-  const startSunHour = rng.int(0, SUN_HOURS - 1);
-  const startSunAngle = startSunHour * SUN_STEP_RAD;
-  const obstacles: RectObstacle[] = [];
+  let obstacles: RectObstacle[] = [];
   const mirrors: MirrorDef[] = [];
   const plates: PlateDef[] = [];
   const sentinels: SentinelDef[] = [];
@@ -317,17 +402,6 @@ function constructCandidate(
     addObs('ev-w2', -170, 95, 58, 58, 54, 'pillar');
     addObs('ev-mid', -20, 0, 62, 62, 70, 'pillar');
 
-    // Plate sitting cleanly beside central obelisk so turning the sun toggles the barrier
-    const plateKind: PlateDef['kind'] = rng.chance(0.5) ? 'sun_plate' : 'shade_plate';
-    plates.push({
-      id: 'ev-plate',
-      x: -20 * flipX,
-      y: -100 * flipY,
-      radius: 24,
-      kind: plateKind,
-      targetBarrierId: 'bar-vault',
-    });
-
     if (difficulty === 'OBSIDIAN') {
       sentinels.push({
         id: 'ev-sen',
@@ -372,14 +446,29 @@ function constructCandidate(
     }
   }
 
+  // La porte est derrière une barrière, et la barrière obéit au soleil : c'est ce qui rend la rotation
+  // nécessaire. Sans elle, on traverse presque toute cour en courant, soleil immobile.
+  let inGateRoom: (pt: Vec2) => boolean;
+  let barrierId: string;
+  if (archetype === 'equinox_vault') {
+    const vault = obstacles.find((o) => o.id === 'bar-vault')!;
+    inGateRoom = (pt) => Math.sign(vault.x) * (pt.x - vault.x) > 0;
+    barrierId = vault.id;
+  } else {
+    const room = buildGateRoom(rng, bounds);
+    obstacles = obstacles.filter((o) => !rectsOverlap(room.keepClear, o, 0)).concat(room.obstacles);
+    inGateRoom = room.contains;
+    barrierId = room.barrierId;
+  }
+
   // Ensure sentinels & mirrors don't overlap any obstacle
   const cleanMirrors = mirrors.filter((m) => {
     if (Math.abs(m.x) > bounds.halfW - 35 || Math.abs(m.y) > bounds.halfH - 35) return false;
-    return obstacles.every((o) => !circleOverlapsRect(m.x, m.y, WORLD.MIRROR_RADIUS + 8, o));
+    return !inGateRoom(m) && obstacles.every((o) => !circleOverlapsRect(m.x, m.y, WORLD.MIRROR_RADIUS + 8, o));
   });
 
   const cleanSentinels = sentinels.filter((s) => {
-    if (Math.abs(s.x) > bounds.halfW - 38 || Math.abs(s.y) > bounds.halfH - 38) return false;
+    if (inGateRoom(s) || Math.abs(s.x) > bounds.halfW - 38 || Math.abs(s.y) > bounds.halfH - 38) return false;
     return (
       obstacles.every((o) => !circleOverlapsRect(s.x, s.y, WORLD.SENTINEL_RADIUS + 8, o)) &&
       cleanMirrors.every((m) => dist(s, m) > WORLD.MIRROR_RADIUS + WORLD.SENTINEL_RADIUS + 12)
@@ -399,9 +488,16 @@ function constructCandidate(
     }
   }
 
+  // Une dalle et une heure de départ telles que la barrière reste fermée assez loin de chaque côté.
+  const lock = pickLock(rng, difficulty, bounds, obstacles, cleanMirrors, lattice.filter((pt) => !inGateRoom(pt)), barrierId);
+  if (!lock) return null;
+  plates.push(lock.plate);
+  const startSunAngle = lock.startSunHour * SUN_STEP_RAD;
+
   // Pick a shaded starting position from the outer half of the courtyard
   const evalStart = evaluatePlatesAndBarriers(plates, obstacles, startSunAngle, cleanMirrors, bounds);
   const shadedSpots = lattice.filter((pt) => {
+    if (inGateRoom(pt) || dist(pt, lock.plate) < 60) return false;
     const light = evaluateLightExposure(pt, startSunAngle, evalStart.activeObstacles, evalStart.mirrors);
     if (light.isLit) return false;
     return cleanSentinels.every((s) => dist(pt, s) > 80);
@@ -414,19 +510,18 @@ function constructCandidate(
 
   // Pick a distant gate position
   const gateCandidates = lattice
-    .filter((pt) => dist(pt, playerStart) >= Math.min(340, bounds.halfW * 0.95))
+    .filter((pt) => inGateRoom(pt) && dist(pt, playerStart) >= Math.min(340, bounds.halfW * 0.95))
+    .filter((pt) => obstacles.every((o) => !circleOverlapsRect(pt.x, pt.y, WORLD.GATE_RADIUS - 2, o)))
     .sort((a, b) => dist(b, playerStart) - dist(a, playerStart));
-  const gate =
-    gateCandidates.length > 0
-      ? rng.pick(gateCandidates.slice(0, Math.max(1, Math.min(10, gateCandidates.length))))
-      : { x: bounds.halfW - 60, y: 0 };
+  if (gateCandidates.length === 0) return null;
+  const gate = rng.pick(gateCandidates.slice(0, 10));
 
   // Place required Astral Chimes (1 for DUSK, 2 for ECLIPSE, 2–3 for OBSIDIAN)
   const chimeCount =
     difficulty === 'DUSK' ? 1 : difficulty === 'ECLIPSE' ? 2 : rng.pick([2, 3]);
   const collectibles: CollectibleDef[] = [];
   const remaining = rng.shuffle(
-    lattice.filter((pt) => dist(pt, playerStart) > 130 && dist(pt, gate) > 110),
+    lattice.filter((pt) => dist(pt, playerStart) > 130 && dist(pt, gate) > 110 && dist(pt, lock.plate) > 60),
   );
 
   for (const pt of remaining) {
@@ -535,34 +630,20 @@ function validateGeometry(cand: CandidateLayout): RejectionReason | null {
 function matchesDifficultyTarget(
   difficulty: DifficultyFamily,
   score: number,
-  sunRotations: number,
   minSteps: number,
-  witness: ReturnType<typeof solveLevel>,
 ): RejectionReason | null {
   if (difficulty === 'DUSK') {
     if (minSteps < 7) return 'too_trivial';
-    if (score > 46) return 'difficulty_mismatch';
+    if (score > 54) return 'difficulty_mismatch';
     return null;
   }
   if (difficulty === 'ECLIPSE') {
     if (minSteps < 10) return 'too_trivial';
-    if (score < 26 || score > 66) return 'difficulty_mismatch';
-    // Prefer courtyards that actually reward sun rotation or mirror/sentinel play
-    if (sunRotations === 0 && witness.mirrorsExtinguished === 0 && witness.sentinelsFrozen === 0) {
-      return 'too_trivial';
-    }
+    if (score < 26 || score > 76) return 'difficulty_mismatch';
     return null;
   }
   // OBSIDIAN
   if (minSteps < 11) return 'too_trivial';
-  if (
-    sunRotations === 0 &&
-    witness.plinthPushes === 0 &&
-    witness.mirrorsExtinguished === 0 &&
-    witness.sentinelsFrozen === 0
-  ) {
-    return 'too_trivial';
-  }
   return null;
 }
 
@@ -597,6 +678,7 @@ export function generateCourtyard(options: GenerationOptions): GeneratedCourtyar
     witness: ReturnType<typeof solveLevel>;
     assessment: ReturnType<typeof assessDifficulty>;
     attempt: number;
+    turnDeg: number;
   } | null = null;
 
   const recordReject = (reason: RejectionReason) => {
@@ -608,13 +690,24 @@ export function generateCourtyard(options: GenerationOptions): GeneratedCourtyar
     const archetype = options.archetype ?? attemptRng.pick(archetypePool);
     const cand = constructCandidate(attemptRng.derive('layout'), difficulty, archetype, attempt);
 
+    if (!cand) {
+      recordReject('no_turn_needed');
+      continue;
+    }
+
     const geomErr = validateGeometry(cand);
     if (geomErr) {
       recordReject(geomErr);
       continue;
     }
 
-    const tempLevel = buildLevelDef(cand, seed, difficulty, attemptRng);
+    const tempLevel = buildLevelDef(cand, difficulty, attemptRng);
+    // Prouvé avant même de chercher une solution : sous cet angle, la porte ne s'ouvre pas.
+    const turnDeg = minTurnDeg(tempLevel);
+    if (turnDeg < MIN_TURN_DEG[difficulty] || turnDeg === Infinity) {
+      recordReject('no_turn_needed');
+      continue;
+    }
     const witness = solveLevel(tempLevel, maxSolverStates);
     totalStatesExplored += witness.statesExplored;
 
@@ -632,15 +725,13 @@ export function generateCourtyard(options: GenerationOptions): GeneratedCourtyar
 
     // Track highest-fit verified fallback
     if (!bestFallback || Math.abs(assessment.score - targetScoreFor(difficulty)) < Math.abs(bestFallback.assessment.score - targetScoreFor(difficulty))) {
-      bestFallback = { cand, witness, assessment, attempt };
+      bestFallback = { cand, witness, assessment, attempt, turnDeg };
     }
 
     const diffReject = matchesDifficultyTarget(
       difficulty,
       assessment.score,
-      witness.sunRotations,
       witness.totalSteps,
-      witness,
     );
     if (diffReject) {
       recordReject(diffReject);
@@ -659,6 +750,7 @@ export function generateCourtyard(options: GenerationOptions): GeneratedCourtyar
       rejectedReasons,
       totalGenerationMs: performance.now() - startTs,
       totalStatesExplored,
+      minTurnDeg: turnDeg,
     };
   }
 
@@ -666,7 +758,7 @@ export function generateCourtyard(options: GenerationOptions): GeneratedCourtyar
   // solver-proven & witness-verified courtyard — NEVER an unverified level!
   if (bestFallback) {
     const attemptRng = rootRng.derive(`attempt:${bestFallback.attempt}`);
-    const tempLevel = buildLevelDef(bestFallback.cand, seed, difficulty, attemptRng);
+    const tempLevel = buildLevelDef(bestFallback.cand, difficulty, attemptRng);
     const finalLevel = finalizeLevelDef(
       tempLevel,
       seed,
@@ -686,6 +778,7 @@ export function generateCourtyard(options: GenerationOptions): GeneratedCourtyar
       rejectedReasons,
       totalGenerationMs: performance.now() - startTs,
       totalStatesExplored,
+      minTurnDeg: bestFallback.turnDeg,
     };
   }
 
@@ -702,17 +795,15 @@ function targetScoreFor(difficulty: DifficultyFamily): number {
 
 function buildLevelDef(
   cand: CandidateLayout,
-  seed: string,
   difficulty: DifficultyFamily,
   rng: SeededRng,
 ): LevelDef {
-  const titlePool = COURT_TITLES[cand.archetype];
-  const title = rng.pick(titlePool);
+  const title = `court.${cand.archetype}.${rng.int(0, TITLES_PER_COURT - 1)}`;
   return {
     id: 900,
     roman: difficulty === 'DUSK' ? 'D' : difficulty === 'ECLIPSE' ? 'E' : 'O',
     title,
-    subtitle: `${ARCHETYPE_LABELS[cand.archetype]} · Seed ${seed}`,
+    subtitle: `archetype.${cand.archetype}`,
     startSunAngle: cand.startSunAngle,
     allowSunRotate: true,
     parTime: 30,
@@ -753,7 +844,7 @@ function finalizeLevelDef(
     architectMeta: {
       seed,
       difficulty,
-      archetype: ARCHETYPE_LABELS[archetype],
+      archetype,
       score: assessment.score,
       minSteps: witness.totalSteps,
       minSunTurns: witness.sunRotations,

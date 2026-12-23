@@ -1,4 +1,4 @@
-import { LevelDef } from '../types';
+import { LevelDef, Note } from '../types';
 
 export type DifficultyFamily = 'DUSK' | 'ECLIPSE' | 'OBSIDIAN';
 
@@ -11,15 +11,14 @@ export type ArchetypeId =
   | 'false_eclipse'
   | 'equinox_vault';
 
-export const ARCHETYPE_LABELS: Record<ArchetypeId, string> = {
-  broken_colonnade: 'The Broken Colonnade',
-  four_obelisks: 'The Four Obelisks',
-  sunken_atrium: 'The Sunken Atrium',
-  mirrored_gallery: 'The Mirrored Gallery',
-  turning_observatory: 'The Turning Observatory',
-  false_eclipse: 'The False Eclipse',
-  equinox_vault: 'The Equinox Vault',
-};
+/** La difficulté du niveau du jour : une seule, pour que tout le monde joue la même cour. */
+export const DAILY_DIFFICULTY: DifficultyFamily = 'ECLIPSE';
+
+/**
+ * De combien il faut tourner le soleil, au moins, en degrés. Un cran du solveur vaut 30° ; sous 20°, 50°
+ * et 80°, la porte reste fermée : il faut donc au moins un, deux et trois crans.
+ */
+export const MIN_TURN_DEG: Record<DifficultyFamily, number> = { DUSK: 20, ECLIPSE: 50, OBSIDIAN: 80 };
 
 export interface WitnessAction {
   kind: 'move' | 'rotate' | 'push';
@@ -68,7 +67,7 @@ export interface DifficultyReport {
   sentinelCount: number;
   sunlitSteps: number;
   geometryComplexity: number;
-  reasons: string[];
+  reasons: Note[];
 }
 
 export type RejectionReason =
@@ -79,7 +78,8 @@ export type RejectionReason =
   | 'solver_limit'
   | 'replay_failed'
   | 'difficulty_mismatch'
-  | 'too_trivial';
+  | 'too_trivial'
+  | 'no_turn_needed';
 
 export interface GeneratedCourtyard {
   level: LevelDef;
@@ -92,6 +92,8 @@ export interface GeneratedCourtyard {
   rejectedReasons: Partial<Record<RejectionReason, number>>;
   totalGenerationMs: number;
   totalStatesExplored: number;
+  /** borne prouvée : en dessous, la porte ne peut pas s'ouvrir */
+  minTurnDeg: number;
 }
 
 export interface ArchitectSessionStats {

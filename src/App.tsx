@@ -10,6 +10,7 @@ import {
   Compass,
   Copy,
   Flame,
+  Languages,
   Lock,
   Pause,
   Play,
@@ -24,17 +25,27 @@ import {
   VolumeX,
   X,
 } from 'lucide-react';
-import { DifficultyFamily, getDailySeed } from './game/architect';
+import { DAILY_DIFFICULTY, DifficultyFamily, getDailySeed } from './game/architect';
 import { UmbraEngine } from './game/engine';
 import { LEVELS } from './game/levels';
 import { getStageRecord, totalStarsEarned } from './game/storage';
 import { GameMode, HudSnapshot } from './game/types';
-
-function formatTime(sec: number): string {
-  return `${sec.toFixed(1)}s`;
-}
+import { Lang, preferredLang, seconds, text, TextKey, TextValues } from './i18n';
+import { keyLabel, keyValues, watchKeyboard } from './keyboard';
 
 export default function App() {
+  const [lang, setLang] = useState<Lang>(preferredLang);
+  const [, relabel] = useState(0);
+  useEffect(() => watchKeyboard(() => relabel((n) => n + 1)), []);
+  useEffect(() => {
+    document.documentElement.lang = lang;
+  }, [lang]);
+  /** Un texte de la table. Les touches citées ({move}, {left}…) sont déjà remplies. */
+  const t = (key: TextKey, values?: TextValues): string => text(lang, key, { ...keyValues(), ...values });
+  /** Un texte dont la clé vient des données du jeu. */
+  const td = (key: string, values?: TextValues): string => text(lang, key, { ...keyValues(), ...values });
+  const formatTime = (sec: number): string => seconds(lang, sec);
+  const par = (sec: number): string => seconds(lang, sec, 0);
   const mountRef = useRef<HTMLDivElement | null>(null);
   const engineRef = useRef<UmbraEngine | null>(null);
   const [hud, setHud] = useState<HudSnapshot | null>(null);
@@ -75,19 +86,19 @@ export default function App() {
     engineRef.current?.startGame(stageId, modeOverride);
   };
 
-  const handleLaunchArchitect = (diff: DifficultyFamily, customSeed?: string) => {
-    const ok = engineRef.current?.startArchitect(diff, customSeed);
-    if (ok) {
+  const handleLaunchArchitect = async (diff: DifficultyFamily, customSeed?: string) => {
+    if (await engineRef.current?.startArchitect(diff, customSeed)) {
       setShowArchitect(false);
       setShowStages(false);
     }
   };
 
-  const handleLaunchDaily = (diff: DifficultyFamily) => {
-    const ok = engineRef.current?.startDailyArchitect(diff);
-    if (ok) {
+  const handleLaunchDaily = async () => {
+    if (await engineRef.current?.startDaily()) {
       setShowArchitect(false);
       setShowStages(false);
+    } else {
+      setShowArchitect(true);
     }
   };
 
@@ -118,7 +129,7 @@ export default function App() {
   return (
     <div className="relative h-full w-full overflow-hidden bg-[#162230] text-[#F2ECE0]">
       {/* Isolated full-viewport Three.js WebGL mount container */}
-      <div ref={mountRef} className="h-full w-full" aria-label="UMBRA 3D observatory courtyard" />
+      <div ref={mountRef} className="h-full w-full" aria-label={t('hud.courtyard')} />
 
       {/* Active Play Top HUD Bar — solid translucent slate (zero backdrop-filter over WebGL) */}
       {hud && !isTitle && (
@@ -138,14 +149,14 @@ export default function App() {
             <span className="text-[#9EB0C2]/45" aria-hidden="true">/</span>
             <span className="truncate text-sm font-medium text-[#D8E2EC]">
               {isArchitect && hud.architect
-                ? `${hud.architect.difficulty} · ${hud.architect.archetype}`
-                : `${hud.stageRoman}. ${hud.stageTitle}`}
+                ? `${td(`diff.${hud.architect.difficulty}`)} · ${td(hud.stageTitle)}`
+                : `${hud.stageRoman}. ${td(hud.stageTitle)}`}
             </span>
             {isArchitect && hud.architect && (
               <button
                 type="button"
                 onClick={() => handleCopySeed(hud.architect!.seed)}
-                title="Copy seed"
+                title={t('hud.copySeed')}
                 className="font-mono-tabular hidden shrink-0 items-center gap-1 whitespace-nowrap rounded px-1.5 py-0.5 text-[11px] text-[#E7B962] transition-colors hover:bg-white/10 lg:inline-flex"
               >
                 {hud.architect.seed}
@@ -154,20 +165,20 @@ export default function App() {
             )}
             {hud.mode === 'SOLAR_TIDE' && (
               <span className="hidden shrink-0 whitespace-nowrap text-xs font-medium text-[#F08E6B] sm:inline">
-                Solar Tide
+                {t('mode.SOLAR_TIDE')}
               </span>
             )}
             {hud.mode === 'COOP_2P' && (
               <span className="hidden shrink-0 whitespace-nowrap text-xs font-medium text-[#75EBE0] sm:inline">
-                2P Coop
+                {t('mode.COOP_2P')}
               </span>
             )}
             {hud.mode === 'VERSUS_2P' && hud.versus && (
               <span className="font-mono-tabular hidden shrink-0 items-center gap-1.5 whitespace-nowrap text-xs font-semibold sm:inline-flex">
-                <span className="text-[#75EBE0]">P1 {hud.versus.p1Wins}</span>
+                <span className="text-[#75EBE0]">{t('hud.p1')} {hud.versus.p1Wins}</span>
                 <span className="text-[#6F8499]">—</span>
-                <span className="text-[#FF9C6B]">P2 {hud.versus.p2Wins}</span>
-                <span className="text-[11px] font-normal text-[#8DA2B5]">Bo{hud.versus.bestOf}</span>
+                <span className="text-[#FF9C6B]">{t('hud.p2')} {hud.versus.p2Wins}</span>
+                <span className="text-[11px] font-normal text-[#8DA2B5]">{t('hud.bestOf', { n: hud.versus.bestOf })}</span>
               </span>
             )}
           </div>
@@ -175,7 +186,7 @@ export default function App() {
           {/* Center: Clean unboxed tabular progress */}
           <div className="hidden items-center gap-3 text-xs text-[#C7D4E0] md:flex">
             <span className="whitespace-nowrap">
-              Chimes{' '}
+              {t('hud.chimes')}{' '}
               <strong className="font-mono-tabular font-semibold text-[#75EBE0]">
                 {hud.chimesCollected}/{hud.chimesTotal}
               </strong>
@@ -184,7 +195,7 @@ export default function App() {
               <>
                 <span className="text-[#9EB0C2]/40" aria-hidden="true">·</span>
                 <span className="whitespace-nowrap">
-                  Plates{' '}
+                  {t('hud.plates')}{' '}
                   <strong className="font-mono-tabular font-semibold text-[#F2C15A]">
                     {hud.platesActive}/{hud.platesTotal}
                   </strong>
@@ -195,7 +206,7 @@ export default function App() {
               <>
                 <span className="text-[#9EB0C2]/40" aria-hidden="true">·</span>
                 <span className="whitespace-nowrap">
-                  Turns{' '}
+                  {t('hud.turns')}{' '}
                   <strong
                     className={`font-mono-tabular font-semibold ${
                       hud.sunTurnsRemaining <= 3 ? 'text-[#FF8A65]' : 'text-[#E7B962]'
@@ -211,7 +222,7 @@ export default function App() {
               <strong className="font-mono-tabular font-semibold text-[#F2ECE0]">
                 {formatTime(hud.elapsedTime)}
               </strong>{' '}
-              <span className="text-[#8DA2B5]">/ {hud.parTime}s</span>
+              <span className="text-[#8DA2B5]">/ {par(hud.parTime)}</span>
             </span>
             <span className="text-[#9EB0C2]/40" aria-hidden="true">·</span>
             <span
@@ -223,7 +234,7 @@ export default function App() {
                     : 'text-[#F2C15A]'
               }`}
             >
-              {hud.inMirrorBeam ? 'Beam' : hud.inShadow ? 'Shaded' : 'Sunlit'}
+              {t(hud.inMirrorBeam ? 'hud.beam' : hud.inShadow ? 'hud.shaded' : 'hud.sunlit')}
             </span>
           </div>
 
@@ -233,7 +244,7 @@ export default function App() {
               <button
                 type="button"
                 onClick={() => engineRef.current?.resetCameraYaw()}
-                title="Re-center camera orbit (double-click)"
+                title={t('hud.recenter')}
                 className="flex h-9 items-center gap-1 whitespace-nowrap rounded-md px-2 text-[11px] font-medium text-[#E7B962] transition-colors hover:bg-white/10"
               >
                 {hud.cameraYawDeg}°
@@ -242,18 +253,18 @@ export default function App() {
             <button
               type="button"
               onClick={() => engineRef.current?.toggleCameraMode()}
-              title="Toggle 3D / Top-Down camera (V)"
+              title={t('hud.camera', { key: keyLabel('KeyV') })}
               className="flex h-9 items-center gap-1.5 whitespace-nowrap rounded-md px-2.5 text-xs font-medium text-[#E5DAC5] transition-colors hover:bg-white/10 focus-visible:outline-2 focus-visible:outline-[#2B9D94]"
             >
               <Camera className="h-3.5 w-3.5 text-[#E7B962]" />
-              <span className="hidden sm:inline">{hud.cameraMode === 'OBLIQUE' ? '3D' : 'Top'}</span>
+              <span className="hidden sm:inline">{t(hud.cameraMode === 'OBLIQUE' ? 'hud.camera3d' : 'hud.cameraTop')}</span>
             </button>
             <button
               type="button"
               disabled={!hud.canUndo}
               onClick={() => engineRef.current?.undo()}
-              aria-label="Undo last move or turn"
-              title="Undo (Backspace / U)"
+              aria-label={t('hud.undo', { key: keyLabel('KeyU') })}
+              title={t('hud.undo', { key: keyLabel('KeyU') })}
               className={`flex h-9 w-9 items-center justify-center rounded-md transition-colors ${
                 hud.canUndo
                   ? 'text-[#C7D4E0] hover:bg-white/10 hover:text-[#F2ECE0]'
@@ -265,8 +276,8 @@ export default function App() {
             <button
               type="button"
               onClick={() => engineRef.current?.setMuted(!hud.save.muted)}
-              aria-label={hud.save.muted ? 'Unmute audio' : 'Mute audio'}
-              title={hud.save.muted ? 'Unmute (M)' : 'Mute (M)'}
+              aria-label={t(hud.save.muted ? 'hud.unmute' : 'hud.mute', { key: keyLabel('KeyM') })}
+              title={t(hud.save.muted ? 'hud.unmute' : 'hud.mute', { key: keyLabel('KeyM') })}
               className="flex h-9 w-9 items-center justify-center rounded-md text-[#C7D4E0] transition-colors hover:bg-white/10 hover:text-[#F2ECE0]"
             >
               {hud.save.muted ? <VolumeX className="h-4 w-4" /> : <Volume2 className="h-4 w-4" />}
@@ -277,8 +288,8 @@ export default function App() {
                 setShowStages(false);
                 engineRef.current?.restartStage();
               }}
-              aria-label="Restart stage"
-              title="Restart (R)"
+              aria-label={t('hud.restart', { key: keyLabel('KeyR') })}
+              title={t('hud.restart', { key: keyLabel('KeyR') })}
               className="flex h-9 w-9 items-center justify-center rounded-md text-[#C7D4E0] transition-colors hover:bg-white/10 hover:text-[#F2ECE0]"
             >
               <RotateCcw className="h-4 w-4" />
@@ -286,10 +297,10 @@ export default function App() {
             {isArchitect ? (
               <button
                 type="button"
-                onClick={() => handleLaunchArchitect(hud.architect!.difficulty)}
+                onClick={() => void handleLaunchArchitect(hud.architect!.difficulty)}
                 className="h-9 shrink-0 whitespace-nowrap rounded-md px-3 text-xs font-medium text-[#E7B962] transition-colors hover:bg-white/10 hover:text-[#F6D693]"
               >
-                New
+                {hud.generating ? t('arch.building') : t('hud.new')}
               </button>
             ) : (
               <button
@@ -297,20 +308,37 @@ export default function App() {
                 onClick={() => setShowStages((v) => !v)}
                 className="h-9 shrink-0 whitespace-nowrap rounded-md px-3 text-xs font-medium text-[#C7D4E0] transition-colors hover:bg-white/10 hover:text-[#F2ECE0]"
               >
-                Stages
+                {t('title.stages')}
               </button>
             )}
             <button
               type="button"
               onClick={() => engineRef.current?.togglePause()}
-              aria-label={hud.phase === 'PAUSED' ? 'Resume game' : 'Pause game'}
-              title="Pause (Esc)"
+              aria-label={t(hud.phase === 'PAUSED' ? 'hud.resume' : 'hud.pause')}
+              title={t(hud.phase === 'PAUSED' ? 'hud.resume' : 'hud.pause')}
               className="flex h-9 w-9 items-center justify-center rounded-md border border-[#C89A47]/35 bg-[#1B2836] text-[#F2ECE0] transition-colors hover:bg-[#243446]"
             >
               {hud.phase === 'PAUSED' ? <Play className="h-4 w-4" /> : <Pause className="h-4 w-4" />}
             </button>
           </div>
         </header>
+      )}
+
+      {/* Conseils du niveau */}
+      {hud && isPlaying && hud.hints.length > 0 && (showControls || isTouch) && (
+        <div className="pointer-events-none absolute inset-x-0 top-16 z-10 flex flex-wrap items-start justify-center gap-2 px-4">
+          {hud.hints.map((id, i) => (
+            <div
+              key={id}
+              className={`rounded-md border bg-[#121C27]/88 px-3 py-1.5 text-center ${
+                i === 0 ? 'border-[#E7B962]/55' : 'hidden border-[#C89A47]/20 md:block'
+              }`}
+            >
+              <p className="text-xs font-semibold text-[#F4D99B]">{td(`hint.${id}.text`)}</p>
+              <p className="text-[11px] text-[#C7D4E0]">{td(`hint.${id}.sub`)}</p>
+            </div>
+          ))}
+        </div>
       )}
 
       {/* Compact Collapsible Bottom Control Dock (never blocks side sightlines) */}
@@ -323,11 +351,11 @@ export default function App() {
                 <button
                   type="button"
                   onClick={() => engineRef.current?.nudgeSun(-Math.PI / 12)}
-                  aria-label="Rotate sun counter-clockwise"
+                  aria-label={t('dock.sunLeft')}
                   className="flex h-7 items-center gap-0.5 rounded px-2 text-xs font-medium text-[#E5DAC5] hover:bg-white/10"
                 >
                   <ChevronLeft className="h-3.5 w-3.5" />
-                  {isTwoPlayer ? '←' : 'Q'}
+                  {isTwoPlayer ? '←' : keyLabel('KeyQ')}
                 </button>
                 <span className="font-mono-tabular min-w-[44px] text-center text-[11px] font-medium text-[#E7B962]">
                   {hud.sunAngleDeg}°
@@ -335,10 +363,10 @@ export default function App() {
                 <button
                   type="button"
                   onClick={() => engineRef.current?.nudgeSun(Math.PI / 12)}
-                  aria-label="Rotate sun clockwise"
+                  aria-label={t('dock.sunRight')}
                   className="flex h-7 items-center gap-0.5 rounded px-2 text-xs font-medium text-[#E5DAC5] hover:bg-white/10"
                 >
-                  {isTwoPlayer ? '→' : 'E'}
+                  {isTwoPlayer ? '→' : keyLabel('KeyE')}
                   <ChevronRight className="h-3.5 w-3.5" />
                 </button>
               </div>
@@ -355,7 +383,7 @@ export default function App() {
                   }`}
                 >
                   <RefreshCw className="h-3 w-3" />
-                  Rotate Mirror (F)
+                  {t('dock.mirror', { key: keyLabel('KeyF') })}
                 </button>
               )}
 
@@ -365,18 +393,18 @@ export default function App() {
                   <button
                     type="button"
                     onClick={() => engineRef.current?.stepWitnessGhost(-1)}
-                    aria-label="Previous witness step"
+                    aria-label={t('dock.solutionPrev')}
                     className="flex h-7 w-7 items-center justify-center rounded text-[#75EBE0] hover:bg-white/10"
                   >
                     <ChevronLeft className="h-3.5 w-3.5" />
                   </button>
                   <span className="font-mono-tabular min-w-[54px] text-center text-[11px] text-[#75EBE0]">
-                    Ghost {Math.max(0, hud.witnessGhostStep)}/{hud.witnessGhostTotal}
+                    {t('dock.solution', { a: Math.max(0, hud.witnessGhostStep), b: hud.witnessGhostTotal })}
                   </span>
                   <button
                     type="button"
                     onClick={() => engineRef.current?.stepWitnessGhost(1)}
-                    aria-label="Next witness step"
+                    aria-label={t('dock.solutionNext')}
                     className="flex h-7 w-7 items-center justify-center rounded text-[#75EBE0] hover:bg-white/10"
                   >
                     <ChevronRight className="h-3.5 w-3.5" />
@@ -401,10 +429,10 @@ export default function App() {
                   >
                     <Shield className="h-3.5 w-3.5" />
                     {hud.versus.cloakActive
-                      ? `Cloak ${hud.versus.cloakTimer.toFixed(1)}s`
+                      ? t('dock.cloakTime', { time: formatTime(hud.versus.cloakTimer) })
                       : hud.versus.cloakCooldown > 0
-                        ? `Cloak ${hud.versus.cloakCooldown.toFixed(1)}s`
-                        : 'Cloak (Shift)'}
+                        ? t('dock.cloakTime', { time: formatTime(hud.versus.cloakCooldown) })
+                        : t('dock.cloak')}
                   </button>
                   <button
                     type="button"
@@ -420,10 +448,10 @@ export default function App() {
                   >
                     <Flame className="h-3.5 w-3.5" />
                     {hud.versus.flareActive
-                      ? `Flare ${hud.versus.flareTimer.toFixed(1)}s`
+                      ? t('dock.flareTime', { time: formatTime(hud.versus.flareTimer) })
                       : hud.versus.flareCooldown > 0
-                        ? `Flare ${hud.versus.flareCooldown.toFixed(1)}s`
-                        : 'Flare (Enter)'}
+                        ? t('dock.flareTime', { time: formatTime(hud.versus.flareCooldown) })
+                        : t('dock.flare')}
                   </button>
                 </div>
               )}
@@ -433,26 +461,26 @@ export default function App() {
                 {isTwoPlayer ? (
                   <>
                     <span className="text-[#75EBE0]">
-                      P1: ZQSD/WASD · Space{isVersus ? ' · Shift Cloak' : ' · F Mirror'}
+                      {t(isVersus ? 'dock.p1duel' : 'dock.p1coop')}
                     </span>
                     <span aria-hidden="true">|</span>
                     <span className="text-[#F2C15A]">
-                      P2: ←/→ or J/L · Drag Sun · {isVersus ? 'Enter Flare' : 'Click/Enter Mirror'}
+                      {t(isVersus ? 'dock.p2duel' : 'dock.p2coop')}
                     </span>
                   </>
                 ) : (
                   <>
-                    <span>ZQSD/WASD</span>
+                    <span>{t('dock.move')}</span>
                     <span aria-hidden="true">·</span>
-                    <span>Drag Sun / Q E</span>
+                    <span>{t('dock.sun')}</span>
                     <span aria-hidden="true">·</span>
-                    <span>Right-drag Orbit</span>
+                    <span>{t('dock.orbit')}</span>
                     <span aria-hidden="true">·</span>
-                    <span>Space Dash</span>
+                    <span>{t('dock.dash')}</span>
                     <span aria-hidden="true">·</span>
-                    <span>Backspace Undo</span>
+                    <span>{t('dock.undo')}</span>
                     <span aria-hidden="true">·</span>
-                    <span>V View</span>
+                    <span>{t('dock.view', { key: keyLabel('KeyV') })}</span>
                   </>
                 )}
               </div>
@@ -460,11 +488,11 @@ export default function App() {
               <button
                 type="button"
                 onClick={() => setShowControls(false)}
-                title="Hide controls"
+                title={t('dock.hide')}
                 className="flex h-7 items-center gap-1 rounded px-2 text-[11px] text-[#8DA2B5] hover:bg-white/10 hover:text-[#F2ECE0]"
               >
                 <ChevronDown className="h-3.5 w-3.5" />
-                Hide
+                {t('dock.hide')}
               </button>
             </div>
           ) : (
@@ -474,7 +502,7 @@ export default function App() {
               className="pointer-events-auto flex h-7 items-center gap-1 rounded-md border border-[#C89A47]/28 bg-[#121C27]/92 px-3 text-[11px] font-medium text-[#C7D4E0] hover:text-[#F2ECE0]"
             >
               <ChevronUp className="h-3.5 w-3.5" />
-              Show Controls
+              {t('dock.show')}
             </button>
           )}
         </div>
@@ -487,22 +515,26 @@ export default function App() {
             <div />
             <TouchMoveButton
               label="↑"
+              name={t('touch.move', { dir: '↑' })}
               onStart={() => engineRef.current?.setTouchMove(0, -1)}
               onEnd={() => engineRef.current?.setTouchMove(0, 0)}
             />
             <div />
             <TouchMoveButton
               label="←"
+              name={t('touch.move', { dir: '←' })}
               onStart={() => engineRef.current?.setTouchMove(-1, 0)}
               onEnd={() => engineRef.current?.setTouchMove(0, 0)}
             />
             <TouchMoveButton
               label="↓"
+              name={t('touch.move', { dir: '↓' })}
               onStart={() => engineRef.current?.setTouchMove(0, 1)}
               onEnd={() => engineRef.current?.setTouchMove(0, 0)}
             />
             <TouchMoveButton
               label="→"
+              name={t('touch.move', { dir: '→' })}
               onStart={() => engineRef.current?.setTouchMove(1, 0)}
               onEnd={() => engineRef.current?.setTouchMove(0, 0)}
             />
@@ -516,7 +548,7 @@ export default function App() {
                 onPointerUp={() => engineRef.current?.setTouchRotate(0)}
                 onPointerLeave={() => engineRef.current?.setTouchRotate(0)}
                 className="flex h-11 w-11 items-center justify-center rounded-md border border-[#C89A47]/40 bg-[#121C27]/92 text-sm font-semibold text-[#F2D594]"
-                aria-label="Turn sun left"
+                aria-label={t('dock.sunLeft')}
               >
                 ↺
               </button>
@@ -526,7 +558,7 @@ export default function App() {
                 onPointerUp={() => engineRef.current?.setTouchRotate(0)}
                 onPointerLeave={() => engineRef.current?.setTouchRotate(0)}
                 className="flex h-11 w-11 items-center justify-center rounded-md border border-[#C89A47]/40 bg-[#121C27]/92 text-sm font-semibold text-[#F2D594]"
-                aria-label="Turn sun right"
+                aria-label={t('dock.sunRight')}
               >
                 ↻
               </button>
@@ -538,7 +570,7 @@ export default function App() {
                   onPointerDown={() => engineRef.current?.triggerRotateMirror()}
                   className="h-11 rounded-md border border-[#C89A47]/50 bg-[#252019]/92 px-3.5 text-xs font-semibold text-[#F4D99B]"
                 >
-                  Mirror
+                  {t('touch.mirror')}
                 </button>
               )}
               <button
@@ -546,7 +578,7 @@ export default function App() {
                 onPointerDown={() => engineRef.current?.triggerDash()}
                 className="h-11 whitespace-nowrap rounded-md border border-[#2B9D94]/60 bg-[#1A3C42]/92 px-5 text-xs font-semibold text-[#E8FDFB]"
               >
-                Dash
+                {t('touch.dash')}
               </button>
             </div>
           </div>
@@ -561,18 +593,17 @@ export default function App() {
               UMBRA
             </h1>
             <p className="mt-3.5 max-w-md text-balance text-sm leading-relaxed text-[#DCE5EE] sm:text-base">
-              An interactive 3D solar observatory. Sculpt shadows, align brass mirrors, trigger sun
-              and shade gates — solo or two players locally.
+              {t('title.tagline')}
             </p>
 
             {/* Mode selector: Standard / Solar Tide / 2P Coop / 2P Duel */}
             <div className="mt-6 inline-flex flex-wrap items-center justify-center gap-1 rounded-md border border-[#C89A47]/30 bg-[#121C27]/92 p-1">
               {(
                 [
-                  { id: 'STANDARD', label: 'Standard', activeClass: 'bg-[#E6DAC2] text-[#17222F]' },
-                  { id: 'SOLAR_TIDE', label: 'Solar Tide', activeClass: 'bg-[#D9623B] text-[#FFF6EC]' },
-                  { id: 'COOP_2P', label: '2P Coop', activeClass: 'bg-[#2B9D94] text-[#F4FFFD]' },
-                  { id: 'VERSUS_2P', label: '2P Duel', activeClass: 'bg-[#C95036] text-[#FFF6EC]' },
+                  { id: 'STANDARD', activeClass: 'bg-[#E6DAC2] text-[#17222F]' },
+                  { id: 'SOLAR_TIDE', activeClass: 'bg-[#D9623B] text-[#FFF6EC]' },
+                  { id: 'COOP_2P', activeClass: 'bg-[#2B9D94] text-[#F4FFFD]' },
+                  { id: 'VERSUS_2P', activeClass: 'bg-[#C95036] text-[#FFF6EC]' },
                 ] as const
               ).map((m) => (
                 <button
@@ -584,18 +615,12 @@ export default function App() {
                   }`}
                 >
                   {(m.id === 'COOP_2P' || m.id === 'VERSUS_2P') && <Users className="h-3.5 w-3.5" />}
-                  {m.label}
+                  {t(`mode.${m.id}`)}
                 </button>
               ))}
             </div>
-            <p className="mt-2 h-4 text-[11px] text-[#B4C4D4]">
-              {hud.mode === 'SOLAR_TIDE'
-                ? 'The sun drifts steadily clockwise while you cross.'
-                : hud.mode === 'COOP_2P'
-                  ? 'P1 moves (ZQSD/WASD + Space + F) · P2 turns the sun (←/→ or J/L + Enter mirror).'
-                  : hud.mode === 'VERSUS_2P'
-                    ? 'P1 escapes through the gate · P2 hunts with the sun and Solar Flare (Enter).'
-                    : `Rotate the sun freely across ${LEVELS.length} handcrafted 3D courtyards.`}
+            <p className="mt-2 min-h-4 text-[11px] text-[#B4C4D4]">
+              {t(hud.mode === 'ARCHITECT' ? 'mode.STANDARD.desc' : `mode.${hud.mode}.desc`, { n: LEVELS.length })}
             </p>
 
             {/* Primary CTA */}
@@ -614,7 +639,7 @@ export default function App() {
                 className="flex h-11 items-center gap-2 whitespace-nowrap rounded-md bg-[#2B9D94] px-7 text-sm font-semibold text-[#F4FFFD] transition-colors hover:bg-[#35B2A8]"
               >
                 <Play className="h-4 w-4 fill-current" />
-                {isTwoPlayer ? 'Start 2P Match' : hud.save.unlockedStage > 1 ? 'Continue' : 'Play'}
+                {t(isTwoPlayer ? 'title.start2p' : hud.save.unlockedStage > 1 ? 'title.continue' : 'title.play')}
               </button>
               <button
                 type="button"
@@ -622,27 +647,34 @@ export default function App() {
                 className="flex h-11 items-center gap-2 whitespace-nowrap rounded-md border border-[#E7B962]/55 bg-[#2A2218]/92 px-5 text-sm font-semibold text-[#F4D99B] transition-colors hover:bg-[#3A2E1E]"
               >
                 <Compass className="h-4 w-4" />
-                Infinite Architect
+                {t('title.architect')}
+              </button>
+              <button
+                type="button"
+                disabled={hud.generating}
+                onClick={() => void handleLaunchDaily()}
+                className="flex h-11 items-center gap-2 whitespace-nowrap rounded-md border border-[#E7B962]/55 bg-[#2A2218]/92 px-5 text-sm font-semibold text-[#F4D99B] transition-colors hover:bg-[#3A2E1E]"
+              >
+                <Calendar className="h-4 w-4" />
+                {hud.generating && !showArchitect ? t('arch.building') : t('title.daily')}
               </button>
               <button
                 type="button"
                 onClick={() => setShowStages(true)}
                 className="h-11 whitespace-nowrap rounded-md border border-[#C89A47]/42 bg-[#121C27]/92 px-5 text-sm font-medium text-[#EBDDC0] transition-colors hover:bg-[#1E2D3E]"
               >
-                Stages
+                {t('title.stages')}
               </button>
             </div>
 
             {/* Quiet unboxed metadata */}
             <div className="mt-6 flex flex-wrap items-center justify-center gap-2.5 text-xs text-[#C2D1DF]">
-              <span>{LEVELS.length} courtyards</span>
+              <span>{t('title.courtyards', { n: LEVELS.length })}</span>
               <span aria-hidden="true">·</span>
-              <span>True 3D WebGL</span>
-              <span aria-hidden="true">·</span>
-              <span>Standalone local play</span>
+              <span>{t('title.offline')}</span>
               <span aria-hidden="true">·</span>
               <span className="font-mono-tabular">
-                {totalStars}/{maxStars} crowns
+                {t('title.crowns', { a: totalStars, b: maxStars })}
               </span>
               <span aria-hidden="true">·</span>
               <button
@@ -650,7 +682,17 @@ export default function App() {
                 onClick={() => engineRef.current?.setMuted(!hud.save.muted)}
                 className="underline decoration-[#9EB0C2]/40 underline-offset-4 transition-colors hover:text-[#F2ECE0]"
               >
-                {hud.save.muted ? 'Sound off' : 'Sound on'}
+                {t(hud.save.muted ? 'title.soundOff' : 'title.soundOn')}
+              </button>
+              <span aria-hidden="true">·</span>
+              <button
+                type="button"
+                onClick={() => setLang(lang === 'fr' ? 'en' : 'fr')}
+                aria-label={t('lang.label')}
+                className="inline-flex items-center gap-1 underline decoration-[#9EB0C2]/40 underline-offset-4 transition-colors hover:text-[#F2ECE0]"
+              >
+                <Languages className="h-3.5 w-3.5" />
+                {t('lang.switch')}
               </button>
             </div>
           </div>
@@ -664,17 +706,16 @@ export default function App() {
             <div className="flex items-start justify-between gap-4 border-b border-white/10 pb-4">
               <div>
                 <h2 className="font-display text-2xl font-semibold tracking-[0.1em] text-[#F2ECE0]">
-                  Infinite Architect
+                  {t('title.architect')}
                 </h2>
                 <p className="mt-1 text-xs leading-relaxed text-[#9FB2C4]">
-                  Every courtyard is constructed deterministically from its seed and proven solvable
-                  by a state-space solver before you enter.
+                  {t('arch.intro')}
                 </p>
               </div>
               <button
                 type="button"
                 onClick={() => setShowArchitect(false)}
-                aria-label="Close Infinite Architect"
+                aria-label={t('arch.close')}
                 className="flex h-8 w-8 items-center justify-center rounded-md text-[#9FB2C4] hover:bg-white/10 hover:text-[#F2ECE0]"
               >
                 <X className="h-4 w-4" />
@@ -682,19 +723,13 @@ export default function App() {
             </div>
 
             <div className="mt-5 grid grid-cols-1 gap-2.5 sm:grid-cols-3">
-              {(
-                [
-                  { id: 'DUSK' as const, label: 'Dusk', desc: 'Compact courts · 1 chime · safe shadow reading' },
-                  { id: 'ECLIPSE' as const, label: 'Eclipse', desc: '2 chimes · rotating corridors · mirror beams' },
-                  { id: 'OBSIDIAN' as const, label: 'Obsidian', desc: '2–3 chimes · plinths · turn budget · sentinels' },
-                ] as const
-              ).map((item) => {
-                const active = architectDiff === item.id;
+              {(['DUSK', 'ECLIPSE', 'OBSIDIAN'] as const).map((id) => {
+                const active = architectDiff === id;
                 return (
                   <button
-                    key={item.id}
+                    key={id}
                     type="button"
-                    onClick={() => setArchitectDiff(item.id)}
+                    onClick={() => setArchitectDiff(id)}
                     className={`rounded-md border p-3.5 text-left transition-colors ${
                       active
                         ? 'border-[#E7B962] bg-[#243140] text-[#F5EFE3]'
@@ -702,9 +737,9 @@ export default function App() {
                     }`}
                   >
                     <div className="font-display text-sm font-semibold tracking-[0.08em] text-[#E7B962]">
-                      {item.label}
+                      {t(`diff.${id}`)}
                     </div>
-                    <p className="mt-1 text-[11px] leading-snug text-[#9EB2C4]">{item.desc}</p>
+                    <p className="mt-1 text-[11px] leading-snug text-[#9EB2C4]">{t(`diff.${id}.desc`)}</p>
                   </button>
                 );
               })}
@@ -712,7 +747,7 @@ export default function App() {
 
             <div className="mt-5">
               <label htmlFor="umbra-seed-input" className="block text-xs font-medium text-[#C8D6E4]">
-                Seed (optional — leave blank for a new courtyard)
+                {t('arch.seedLabel')}
               </label>
               <div className="mt-1.5 flex items-center gap-2">
                 <input
@@ -720,60 +755,67 @@ export default function App() {
                   type="text"
                   value={seedInput}
                   onChange={(e) => setSeedInput(e.target.value.toUpperCase())}
-                  placeholder="ARCH-7K4M-9P2Q"
+                  placeholder="U2-ARCH-7K4M-9P2Q"
+                  maxLength={40}
+                  spellCheck={false}
                   className="font-mono-tabular h-10 flex-1 rounded-md border border-white/15 bg-[#101822] px-3 text-sm text-[#F2ECE0] placeholder:text-[#5F7488] focus:border-[#2B9D94] focus:outline-none"
                 />
                 <button
                   type="button"
-                  onClick={() => handleLaunchArchitect(architectDiff, seedInput)}
+                  disabled={hud.generating}
+                  onClick={() => void handleLaunchArchitect(architectDiff, seedInput)}
                   className="flex h-10 items-center gap-1.5 whitespace-nowrap rounded-md bg-[#2B9D94] px-5 text-sm font-semibold text-[#F4FFFD] transition-colors hover:bg-[#35B2A8]"
                 >
                   <Sparkles className="h-3.5 w-3.5" />
-                  Construct
+                  {t(hud.generating ? 'arch.building' : 'arch.build')}
                 </button>
               </div>
               {hud.generationError && (
-                <p className="mt-2 text-xs text-[#FF9D7D]">{hud.generationError}</p>
+                <p className="mt-2 text-xs text-[#FF9D7D]">{t(hud.generationError.key, { seed: hud.generationError.seed })}</p>
               )}
               <div className="mt-3 flex flex-wrap items-center justify-between gap-2 rounded-md border border-[#E7B962]/25 bg-[#121B26] px-3 py-2 text-xs">
                 <div className="flex items-center gap-2 text-[#C8D6E4]">
                   <Calendar className="h-3.5 w-3.5 text-[#E7B962]" />
-                  <span>Daily seed</span>
+                  <span>
+                    {t('arch.daily')} · {t(`diff.${DAILY_DIFFICULTY}`)}
+                  </span>
                   <span className="font-mono-tabular text-[#E7B962]">{dailySeed}</span>
                 </div>
                 <button
                   type="button"
-                  onClick={() => handleLaunchDaily(architectDiff)}
+                  disabled={hud.generating}
+                  onClick={() => void handleLaunchDaily()}
                   className="font-medium text-[#75EBE0] hover:text-[#A4FFF6] hover:underline"
                 >
-                  Play Daily
+                  {t('arch.playDaily')}
                 </button>
               </div>
+              <p className="mt-1.5 text-[11px] text-[#7D95AA]">{t('arch.dailyRule')}</p>
             </div>
 
             {hud.architectStats && (hud.architectStats.completed > 0 || hud.architectStats.recentSeeds.length > 0) && (
               <div className="mt-5 border-t border-white/10 pt-4 text-xs">
                 <div className="flex flex-wrap items-center gap-2 text-[#B8C7D6]">
                   <span>
-                    Completed <strong className="font-mono-tabular text-[#75EBE0]">{hud.architectStats.completed}</strong>
+                    {t('arch.completed')} <strong className="font-mono-tabular text-[#75EBE0]">{hud.architectStats.completed}</strong>
                   </span>
                   <span aria-hidden="true">·</span>
                   <span>
-                    Best score <strong className="font-mono-tabular text-[#F2C15A]">{hud.architectStats.bestScore}</strong>
+                    {t('arch.bestScore')} <strong className="font-mono-tabular text-[#F2C15A]">{hud.architectStats.bestScore}</strong>
                   </span>
                   <span aria-hidden="true">·</span>
                   <span className="font-mono-tabular text-[#8DA2B5]">
-                    Dusk {hud.architectStats.byDifficulty.DUSK} / Eclipse {hud.architectStats.byDifficulty.ECLIPSE} / Obsidian {hud.architectStats.byDifficulty.OBSIDIAN}
+                    {(['DUSK', 'ECLIPSE', 'OBSIDIAN'] as const).map((d) => `${t(`diff.${d}`)} ${hud.architectStats!.byDifficulty[d]}`).join(' / ')}
                   </span>
                 </div>
                 {hud.architectStats.recentSeeds.length > 0 && (
                   <div className="mt-2.5 flex flex-wrap items-center gap-2">
-                    <span className="text-[11px] text-[#7D95AA]">Recent:</span>
+                    <span className="text-[11px] text-[#7D95AA]">{t('arch.recent')}</span>
                     {hud.architectStats.recentSeeds.map((entry) => (
                       <button
                         key={entry.seed}
                         type="button"
-                        onClick={() => handleLaunchArchitect(entry.difficulty, entry.seed)}
+                        onClick={() => void handleLaunchArchitect(entry.difficulty, entry.seed)}
                         className="font-mono-tabular text-[11px] text-[#E7B962] underline decoration-[#E7B962]/35 underline-offset-4 hover:text-[#FFF0C8]"
                       >
                         {entry.seed}
@@ -794,16 +836,16 @@ export default function App() {
             <div className="flex items-start justify-between gap-4 border-b border-white/10 pb-4">
               <div>
                 <h2 className="font-display text-2xl font-semibold tracking-[0.1em] text-[#F2ECE0]">
-                  Courtyards
+                  {t('stages.title')}
                 </h2>
                 <p className="mt-1 text-xs text-[#9FB2C4]">
-                  {totalStars} of {maxStars} crowns earned · Stages VII–IX introduce plates, dual gates, and mirror relays.
+                  {t('stages.intro', { a: totalStars, b: maxStars })}
                 </p>
               </div>
               <button
                 type="button"
                 onClick={() => setShowStages(false)}
-                aria-label="Close stages"
+                aria-label={t('stages.close')}
                 className="flex h-8 w-8 items-center justify-center rounded-md text-[#9FB2C4] hover:bg-white/10 hover:text-[#F2ECE0]"
               >
                 <X className="h-4 w-4" />
@@ -828,10 +870,10 @@ export default function App() {
                   >
                     <div className="flex w-full items-center justify-between gap-2">
                       <span className="font-display text-sm font-semibold tracking-[0.08em] text-[#E7B962]">
-                        {lvl.roman}. {lvl.title}
+                        {lvl.roman}. {td(lvl.title)}
                       </span>
                       {unlocked ? (
-                        <div className="flex items-center gap-0.5" aria-label={`${rec.bestStars} of 3 crowns`}>
+                        <div className="flex items-center gap-0.5" aria-label={t('stages.crowns', { a: rec.bestStars })}>
                           {[1, 2, 3].map((idx) => (
                             <Star
                               key={idx}
@@ -845,25 +887,25 @@ export default function App() {
                         <Lock className="h-3.5 w-3.5 text-[#708598]" />
                       )}
                     </div>
-                    <p className="mt-1.5 text-xs leading-relaxed text-[#9EB2C4]">{lvl.subtitle}</p>
+                    <p className="mt-1.5 text-xs leading-relaxed text-[#9EB2C4]">{td(lvl.subtitle)}</p>
                     <div className="mt-3 flex flex-wrap items-center gap-2 text-[11px] text-[#7D95AA]">
-                      <span className="font-mono-tabular">Par {lvl.parTime}s</span>
+                      <span className="font-mono-tabular">{t('stages.par', { time: par(lvl.parTime) })}</span>
                       {lvl.sunTurnBudget && (
                         <>
                           <span aria-hidden="true">·</span>
-                          <span className="font-mono-tabular text-[#E7B962]">{lvl.sunTurnBudget} turn budget</span>
+                          <span className="font-mono-tabular text-[#E7B962]">{t('stages.budget', { n: lvl.sunTurnBudget })}</span>
                         </>
                       )}
                       {lvl.plates && lvl.plates.length > 0 && (
                         <>
                           <span aria-hidden="true">·</span>
-                          <span className="text-[#75EBE0]">Plates</span>
+                          <span className="text-[#75EBE0]">{t('hud.plates')}</span>
                         </>
                       )}
                       {rec.bestTime !== null && (
                         <>
                           <span aria-hidden="true">·</span>
-                          <span className="font-mono-tabular text-[#75EBE0]">Best {formatTime(rec.bestTime)}</span>
+                          <span className="font-mono-tabular text-[#75EBE0]">{t('stages.best', { time: formatTime(rec.bestTime) })}</span>
                         </>
                       )}
                     </div>
@@ -878,14 +920,14 @@ export default function App() {
                 onClick={() => setUnlockAllPreview((v) => !v)}
                 className="underline decoration-[#9EB2C4]/40 underline-offset-4 transition-colors hover:text-[#F2ECE0]"
               >
-                {unlockAllPreview ? 'Restore normal unlocks' : 'Unlock all courtyards'}
+                {t(unlockAllPreview ? 'stages.relock' : 'stages.unlock')}
               </button>
               <button
                 type="button"
                 onClick={() => setShowStages(false)}
                 className="rounded-md px-4 py-1.5 font-medium text-[#E5DAC5] hover:bg-white/10"
               >
-                Close
+                {t('stages.close')}
               </button>
             </div>
           </div>
@@ -897,38 +939,38 @@ export default function App() {
         <div className="fixed inset-0 z-30 flex items-center justify-center bg-[#0B121A]/82 p-4">
           <div className="animate-umbra-in w-full max-w-sm rounded-lg border border-[#C89A47]/35 bg-[#15202D] p-6">
             <h2 className="font-display text-2xl font-semibold tracking-[0.12em] text-[#F2ECE0]">
-              Paused
+              {t('pause.title')}
             </h2>
             <p className="mt-1 text-xs text-[#9EB2C4]">
               {isArchitect && hud.architect
-                ? `${hud.architect.difficulty} · ${hud.architect.archetype} · ${hud.architect.seed}`
-                : `${hud.stageRoman}. ${hud.stageTitle}`}
+                ? `${t(`diff.${hud.architect.difficulty}`)} · ${td(hud.stageTitle)} · ${hud.architect.seed}`
+                : `${hud.stageRoman}. ${td(hud.stageTitle)}`}
             </p>
 
             <div className="mt-5 space-y-4 border-y border-white/10 py-4 text-xs">
               <div className="flex items-center justify-between gap-4">
-                <span className="text-[#D4DFEA]">Camera view</span>
+                <span className="text-[#D4DFEA]">{t('pause.camera')}</span>
                 <button
                   type="button"
                   onClick={() => engineRef.current?.toggleCameraMode()}
                   className="font-medium text-[#E7B962] hover:underline"
                 >
-                  {hud.cameraMode === 'OBLIQUE' ? '3D Oblique' : 'Top-Down'}
+                  {t(hud.cameraMode === 'OBLIQUE' ? 'pause.oblique' : 'pause.top')}
                 </button>
               </div>
               <div className="flex items-center justify-between gap-4">
-                <span className="text-[#D4DFEA]">Sound</span>
+                <span className="text-[#D4DFEA]">{t('pause.sound')}</span>
                 <button
                   type="button"
                   onClick={() => engineRef.current?.setMuted(!hud.save.muted)}
                   className="font-medium text-[#75EBE0] hover:underline"
                 >
-                  {hud.save.muted ? 'Muted' : 'Active'}
+                  {t(hud.save.muted ? 'pause.soundOff' : 'pause.soundOn')}
                 </button>
               </div>
               <label className="flex flex-col gap-1.5 text-[#D4DFEA]">
                 <div className="flex items-center justify-between">
-                  <span>Volume</span>
+                  <span>{t('pause.volume')}</span>
                   <span className="font-mono-tabular text-[#9EB2C4]">
                     {Math.round(hud.save.volume * 100)}%
                   </span>
@@ -944,39 +986,50 @@ export default function App() {
                 />
               </label>
               <div className="flex items-center justify-between gap-4">
-                <span className="text-[#D4DFEA]">Reduced motion</span>
+                <span className="text-[#D4DFEA]">{t('pause.motion')}</span>
                 <button
                   type="button"
                   onClick={() => engineRef.current?.setReducedMotion(!hud.save.reducedMotion)}
                   className="font-medium text-[#E7B962] hover:underline"
                 >
-                  {hud.save.reducedMotion ? 'On' : 'Off'}
+                  {t(hud.save.reducedMotion ? 'on' : 'off')}
+                </button>
+              </div>
+              <div className="flex items-center justify-between gap-4">
+                <span className="text-[#D4DFEA]">{t('pause.language')}</span>
+                <button
+                  type="button"
+                  onClick={() => setLang(lang === 'fr' ? 'en' : 'fr')}
+                  aria-label={t('lang.label')}
+                  className="font-medium text-[#E7B962] hover:underline"
+                >
+                  {t('lang.switch')}
                 </button>
               </div>
               {isArchitect && hud.architect && (
                 <>
                   <div className="flex items-center justify-between gap-4 pt-1">
-                    <span className="text-[#D4DFEA]">Verified route &amp; ghost</span>
+                    <span className="text-[#D4DFEA]">{t('pause.solution')}</span>
                     <button
                       type="button"
                       onClick={() => engineRef.current?.toggleWitnessPreview()}
                       className="font-medium text-[#75EBE0] hover:underline"
                     >
-                      {hud.architect.showHintPath ? 'Shown' : 'Hidden'}
+                      {t(hud.architect.showHintPath ? 'pause.shown' : 'pause.hidden')}
                     </button>
                   </div>
                   <div className="rounded bg-[#101822] p-2.5 text-[11px] leading-relaxed text-[#9EB2C4]">
                     <div className="font-medium text-[#E7B962]">
-                      Solver rating {hud.architect.score}/100 · {hud.architect.minSteps} actions
+                      {t('pause.rating', { a: hud.architect.score, b: hud.architect.minSteps })}
                     </div>
-                    <p className="mt-1">{hud.architect.reasons[0]}</p>
+                    <p className="mt-1">{td(hud.architect.reasons[0].key, { ...hud.architect.reasons[0] })}</p>
                   </div>
                 </>
               )}
               {isVersus && hud.versus && (
                 <div className="space-y-3 pt-1">
                   <div className="flex items-center justify-between gap-4">
-                    <span className="text-[#D4DFEA]">Match format</span>
+                    <span className="text-[#D4DFEA]">{t('pause.format')}</span>
                     <div className="flex items-center gap-1.5">
                       {([3, 5] as const).map((bo) => (
                         <button
@@ -989,21 +1042,21 @@ export default function App() {
                               : 'bg-white/10 text-[#C7D4E0] hover:bg-white/18'
                           }`}
                         >
-                          Bo{bo}
+                          {t('hud.bestOf', { n: bo })}
                         </button>
                       ))}
                     </div>
                   </div>
                   <div className="flex items-center justify-between gap-4">
                     <span className="text-[#D4DFEA]">
-                      Duel Score ({hud.versus.p1Wins}–{hud.versus.p2Wins})
+                      {t('pause.duelScore', { a: hud.versus.p1Wins, b: hud.versus.p2Wins })}
                     </span>
                     <button
                       type="button"
                       onClick={() => engineRef.current?.resetDuelScores()}
                       className="font-medium text-[#FF9C6B] hover:underline"
                     >
-                      Reset
+                      {t('pause.reset')}
                     </button>
                   </div>
                 </div>
@@ -1016,7 +1069,7 @@ export default function App() {
                 onClick={() => engineRef.current?.togglePause()}
                 className="h-10 w-full rounded-md bg-[#2B9D94] text-sm font-semibold text-[#F4FFFD] transition-colors hover:bg-[#35B2A8]"
               >
-                Resume
+                {t('pause.resume')}
               </button>
               <div className="grid grid-cols-2 gap-2">
                 <button
@@ -1024,14 +1077,14 @@ export default function App() {
                   onClick={() => engineRef.current?.restartStage()}
                   className="h-9 rounded-md border border-white/15 text-xs font-medium text-[#E5DAC5] hover:bg-white/10"
                 >
-                  Restart
+                  {t('pause.restart')}
                 </button>
                 <button
                   type="button"
                   onClick={() => setShowStages(true)}
                   className="h-9 rounded-md border border-white/15 text-xs font-medium text-[#E5DAC5] hover:bg-white/10"
                 >
-                  Stages
+                  {t('pause.stages')}
                 </button>
               </div>
               <button
@@ -1039,7 +1092,7 @@ export default function App() {
                 onClick={() => engineRef.current?.goToTitle()}
                 className="mt-1 h-8 text-xs text-[#9EB2C4] hover:text-[#F2ECE0]"
               >
-                Main Menu
+                {t('pause.menu')}
               </button>
             </div>
           </div>
@@ -1051,29 +1104,16 @@ export default function App() {
         <div className="fixed inset-0 z-30 flex items-center justify-center bg-[#0B121A]/82 p-4">
           <div className="animate-umbra-in w-full max-w-sm rounded-lg border border-[#D9623B]/45 bg-[#16202C] p-6 text-center">
             <h2 className="font-display text-2xl font-semibold tracking-[0.1em] text-[#FFAD8C]">
-              {isVersus
-                ? hud.versus?.matchWinner === 'P2'
-                  ? 'Sun Keeper Wins Match'
-                  : 'Sun Keeper Wins Round'
-                : hud.failReason === 'sentinel'
-                  ? 'Intercepted'
-                  : hud.failReason === 'mirror'
-                    ? 'Scorched by Mirror'
-                    : 'Overheated'}
+              {t(isVersus ? (hud.versus?.matchWinner === 'P2' ? 'fail.matchP2' : 'fail.roundP2') : `fail.${hud.failReason ?? 'sun'}`)}
             </h2>
             {isVersus && hud.versus ? (
               <p className="font-mono-tabular mt-2 text-sm text-[#E5DAC5]">
-                Score: <span className="text-[#75EBE0]">P1 {hud.versus.p1Wins}</span> —{' '}
-                <span className="text-[#FF9C6B]">P2 {hud.versus.p2Wins}</span>{' '}
-                <span className="text-xs text-[#8DA2B5]">(Bo{hud.versus.bestOf})</span>
+                {t('duel.score', { a: hud.versus.p1Wins, b: hud.versus.p2Wins })}{' '}
+                <span className="text-xs text-[#8DA2B5]">({t('hud.bestOf', { n: hud.versus.bestOf })})</span>
               </p>
             ) : (
               <p className="mt-2 text-sm leading-relaxed text-[#C4D2DF]">
-                {hud.failReason === 'sentinel'
-                  ? 'Turn the sun to sweep a shadow over the sentinel and freeze it in place.'
-                  : hud.failReason === 'mirror'
-                    ? 'Shade the mirror collector, rotate it (F), or block its beam with a bronze plinth.'
-                    : 'Cool down inside cast shadows and dash quickly across sunlit gaps.'}
+                {t(`fail.${hud.failReason ?? 'sun'}.tip`)}
               </p>
             )}
             <div className="mt-6 flex items-center justify-center gap-2.5">
@@ -1082,17 +1122,17 @@ export default function App() {
                 onClick={() => engineRef.current?.restartStage()}
                 className="h-10 whitespace-nowrap rounded-md bg-[#D9623B] px-6 text-sm font-semibold text-[#FFF7F0] transition-colors hover:bg-[#E4714A]"
               >
-                {isVersus ? (hud.versus?.matchWinner ? 'New Match' : 'Next Round') : 'Try Again'}
+                {t(isVersus ? (hud.versus?.matchWinner ? 'duel.newMatch' : 'duel.nextRound') : 'fail.retry')}
               </button>
               <button
                 type="button"
                 onClick={() => setShowStages(true)}
                 className="h-10 whitespace-nowrap rounded-md border border-white/15 px-4 text-sm font-medium text-[#DCE5EE] hover:bg-white/10"
               >
-                Stages
+                {t('title.stages')}
               </button>
             </div>
-            <p className="mt-3 text-[11px] text-[#8DA2B5]">Press Enter or R to restart instantly</p>
+            <p className="mt-3 text-[11px] text-[#8DA2B5]">{t('fail.keys', { key: keyLabel('KeyR') })}</p>
           </div>
         </div>
       )}
@@ -1102,10 +1142,10 @@ export default function App() {
         <div className="fixed inset-0 z-30 flex items-center justify-center bg-[#0B121A]/85 p-4">
           <div className="animate-umbra-in w-full max-w-md rounded-lg border border-[#C89A47]/45 bg-[#15202D] p-7 text-center">
             <h2 className="font-display text-3xl font-semibold tracking-[0.1em] text-[#F2ECE0]">
-              Courtyard Solved
+              {t('clear.architect')}
             </h2>
             <p className="mt-1 text-xs text-[#9EB2C4]">
-              {hud.architectSummary.difficulty} · {hud.architectSummary.archetype}
+              {t(`diff.${hud.architectSummary.difficulty}`)} · {td(`archetype.${hud.architectSummary.archetype}`)}
             </p>
             <button
               type="button"
@@ -1118,29 +1158,29 @@ export default function App() {
 
             <div className="mt-5 space-y-2 border-y border-white/10 py-4 text-left text-xs">
               <div className="flex items-center justify-between">
-                <span className="text-[#C7D4E0]">Challenge score</span>
+                <span className="text-[#C7D4E0]">{t('clear.score')}</span>
                 <span className="font-mono-tabular font-semibold text-[#F2C15A]">{hud.architectSummary.challengeScore}</span>
               </div>
               <div className="flex items-center justify-between">
-                <span className="text-[#C7D4E0]">Completion time</span>
+                <span className="text-[#C7D4E0]">{t('clear.time')}</span>
                 <span className="font-mono-tabular text-[#75EBE0]">
-                  {formatTime(hud.architectSummary.time)} / {hud.architectSummary.parTime}s par
+                  {t('clear.timePar', { time: formatTime(hud.architectSummary.time), par: par(hud.architectSummary.parTime) })}
                 </span>
               </div>
               <div className="flex items-center justify-between">
-                <span className="text-[#C7D4E0]">Sun rotation</span>
+                <span className="text-[#C7D4E0]">{t('clear.rotation')}</span>
                 <span className="font-mono-tabular text-[#F2ECE0]">{hud.architectSummary.sunRotatedDeg}°</span>
               </div>
               <div className="flex items-center justify-between">
-                <span className="text-[#C7D4E0]">Star Motes</span>
+                <span className="text-[#C7D4E0]">{t('clear.stars')}</span>
                 <span className="font-mono-tabular text-[#F2C15A]">
                   {hud.architectSummary.motesCollected}/{hud.architectSummary.motesTotal}
                 </span>
               </div>
               <div className="flex items-center justify-between pt-1 text-[#95A9BC]">
-                <span>Verified optimal path</span>
+                <span>{t('clear.shortest')}</span>
                 <span className="font-mono-tabular">
-                  {hud.architectSummary.minSteps} actions · {hud.architectSummary.minSunTurns} turns
+                  {t('clear.shortestValue', { a: hud.architectSummary.minSteps, b: hud.architectSummary.minSunTurns })}
                 </span>
               </div>
             </div>
@@ -1148,17 +1188,17 @@ export default function App() {
             <div className="mt-6 flex flex-wrap items-center justify-center gap-2.5">
               <button
                 type="button"
-                onClick={() => handleLaunchArchitect(hud.architectSummary!.difficulty)}
+                onClick={() => void handleLaunchArchitect(hud.architectSummary!.difficulty)}
                 className="h-10 whitespace-nowrap rounded-md bg-[#2B9D94] px-6 text-sm font-semibold text-[#F4FFFD] transition-colors hover:bg-[#35B2A8]"
               >
-                Next Courtyard
+                {t(hud.generating ? 'arch.building' : 'clear.next')}
               </button>
               <button
                 type="button"
                 onClick={() => engineRef.current?.restartStage()}
                 className="h-10 whitespace-nowrap rounded-md border border-white/15 px-4 text-sm font-medium text-[#E5DAC5] hover:bg-white/10"
               >
-                Replay Seed
+                {t('clear.replaySeed')}
               </button>
               <button
                 type="button"
@@ -1168,7 +1208,7 @@ export default function App() {
                 }}
                 className="h-10 whitespace-nowrap rounded-md px-3 text-sm font-medium text-[#9EB2C4] hover:text-[#F2ECE0]"
               >
-                Change Seed
+                {t('clear.changeSeed')}
               </button>
             </div>
           </div>
@@ -1180,18 +1220,20 @@ export default function App() {
         <div className="fixed inset-0 z-30 flex items-center justify-center bg-[#0B121A]/82 p-4">
           <div className="animate-umbra-in w-full max-w-md rounded-lg border border-[#2B9D94]/45 bg-[#15202D] p-7 text-center">
             <h2 className="font-display text-3xl font-semibold tracking-[0.12em] text-[#F2ECE0]">
-              {isVersus
-                ? hud.versus?.matchWinner === 'P1'
-                  ? 'Runner Wins Match'
-                  : 'Runner Wins Round'
-                : hud.phase === 'VICTORY'
-                  ? 'Eclipse Complete'
-                  : 'Courtyard Cleared'}
+              {t(
+                isVersus
+                  ? hud.versus?.matchWinner === 'P1'
+                    ? 'duel.matchP1'
+                    : 'duel.roundP1'
+                  : hud.phase === 'VICTORY'
+                    ? 'clear.victory'
+                    : 'clear.stage',
+              )}
             </h2>
             <p className="mt-1 text-xs text-[#9EB2C4]">
               {isVersus && hud.versus
-                ? `Score: P1 ${hud.versus.p1Wins} — P2 ${hud.versus.p2Wins} (Bo${hud.versus.bestOf})`
-                : `${hud.stageRoman}. ${hud.stageTitle}${hud.stageSummary.isNewBestTime ? ' · New best time' : ''}`}
+                ? `${t('duel.score', { a: hud.versus.p1Wins, b: hud.versus.p2Wins })} (${t('hud.bestOf', { n: hud.versus.bestOf })})`
+                : `${hud.stageRoman}. ${td(hud.stageTitle)}${hud.stageSummary.isNewBestTime ? ` · ${t('clear.newBest')}` : ''}`}
             </p>
 
             {!isVersus && (
@@ -1209,21 +1251,21 @@ export default function App() {
 
             <div className="mt-6 space-y-2 border-y border-white/10 py-4 text-left text-xs">
               <div className="flex items-center justify-between">
-                <span className="text-[#C7D4E0]">Reached the Eclipse Gate</span>
-                <span className="font-medium text-[#75EBE0]">Earned</span>
+                <span className="text-[#C7D4E0]">{t('clear.gate')}</span>
+                <span className="font-medium text-[#75EBE0]">{t('clear.earned')}</span>
               </div>
               <div className="flex items-center justify-between">
                 <span className="text-[#C7D4E0]">
-                  Star Motes ({hud.stageSummary.motesCollected}/{hud.stageSummary.motesTotal})
+                  {t('clear.stars')} ({hud.stageSummary.motesCollected}/{hud.stageSummary.motesTotal})
                 </span>
                 <span className={`font-medium ${hud.stageSummary.gotAllMotes ? 'text-[#F2C15A]' : 'text-[#758A9E]'}`}>
-                  {hud.stageSummary.gotAllMotes ? 'Earned' : 'Missed'}
+                  {t(hud.stageSummary.gotAllMotes ? 'clear.earned' : 'clear.missed')}
                 </span>
               </div>
               <div className="flex items-center justify-between">
-                <span className="text-[#C7D4E0]">Time</span>
+                <span className="text-[#C7D4E0]">{t('clear.time')}</span>
                 <span className="font-mono-tabular text-[#E7B962]">
-                  {formatTime(hud.stageSummary.time)} / {hud.stageSummary.parTime}s par
+                  {t('clear.timePar', { time: formatTime(hud.stageSummary.time), par: par(hud.stageSummary.parTime) })}
                 </span>
               </div>
             </div>
@@ -1236,14 +1278,14 @@ export default function App() {
                     onClick={() => engineRef.current?.restartStage()}
                     className="h-10 whitespace-nowrap rounded-md bg-[#2B9D94] px-6 text-sm font-semibold text-[#F4FFFD] hover:bg-[#35B2A8]"
                   >
-                    {hud.versus?.matchWinner ? 'New Match' : 'Rematch'}
+                    {t(hud.versus?.matchWinner ? 'duel.newMatch' : 'duel.rematch')}
                   </button>
                   <button
                     type="button"
                     onClick={() => engineRef.current?.nextStage()}
                     className="h-10 whitespace-nowrap rounded-md border border-white/15 px-4 text-sm font-medium text-[#E5DAC5] hover:bg-white/10"
                   >
-                    Next Court
+                    {t('duel.nextCourt')}
                   </button>
                 </>
               ) : (
@@ -1254,7 +1296,7 @@ export default function App() {
                       onClick={() => engineRef.current?.nextStage()}
                       className="h-10 whitespace-nowrap rounded-md bg-[#2B9D94] px-6 text-sm font-semibold text-[#F4FFFD] hover:bg-[#35B2A8]"
                     >
-                      Next Courtyard
+                      {t(hud.generating ? 'arch.building' : 'clear.next')}
                     </button>
                   ) : (
                     <button
@@ -1262,7 +1304,7 @@ export default function App() {
                       onClick={() => setShowArchitect(true)}
                       className="h-10 whitespace-nowrap rounded-md bg-[#2B9D94] px-6 text-sm font-semibold text-[#F4FFFD] hover:bg-[#35B2A8]"
                     >
-                      Infinite Architect
+                      {t('title.architect')}
                     </button>
                   )}
                   <button
@@ -1270,7 +1312,7 @@ export default function App() {
                     onClick={() => engineRef.current?.restartStage()}
                     className="h-10 whitespace-nowrap rounded-md border border-white/15 px-4 text-sm font-medium text-[#E5DAC5] hover:bg-white/10"
                   >
-                    Replay
+                    {t('clear.replay')}
                   </button>
                 </>
               )}
@@ -1279,7 +1321,7 @@ export default function App() {
                 onClick={() => engineRef.current?.goToTitle()}
                 className="h-10 whitespace-nowrap rounded-md px-3 text-sm font-medium text-[#9EB2C4] hover:text-[#F2ECE0]"
               >
-                Menu
+                {t('clear.menu')}
               </button>
             </div>
           </div>
@@ -1291,10 +1333,12 @@ export default function App() {
 
 function TouchMoveButton({
   label,
+  name,
   onStart,
   onEnd,
 }: {
   label: string;
+  name: string;
   onStart: () => void;
   onEnd: () => void;
 }) {
@@ -1308,7 +1352,7 @@ function TouchMoveButton({
       onPointerUp={onEnd}
       onPointerLeave={onEnd}
       onPointerCancel={onEnd}
-      aria-label={`Move ${label}`}
+      aria-label={name}
       className="flex h-12 w-12 items-center justify-center rounded-md border border-white/20 bg-[#121C27]/92 text-base font-semibold text-[#F2ECE0] active:bg-[#2B9D94]/45"
     >
       {label}

@@ -23,6 +23,14 @@ export interface PlinthTrack {
   stops: number[]; // canonical discrete center positions along axis
 }
 
+/** Une phrase à traduire : sa clé dans la table des textes, et ses valeurs. */
+export interface Note {
+  key: string;
+  n?: number;
+  a?: number;
+  b?: number;
+}
+
 export interface RectObstacle {
   id: string;
   x: number; // center x
@@ -114,9 +122,7 @@ export interface HintDef {
   id: string;
   x: number;
   y: number;
-  text: string;
-  subtext?: string;
-  condition?: 'always' | 'beforeSunRotate' | 'beforeChime' | 'nearPlinth';
+  condition?: 'always' | 'beforeSunRotate' | 'whileBarred' | 'beforeChime' | 'nearPlinth';
 }
 
 export interface CourtyardBounds {
@@ -154,7 +160,7 @@ export interface LevelDef {
     peakHeat: number;
     statesExplored: number;
     witnessVerified: boolean;
-    reasons: string[];
+    reasons: Note[];
     witnessActions?: Array<{
       kind: 'move' | 'rotate' | 'push';
       dx?: number;
@@ -230,8 +236,8 @@ export interface HudSnapshot {
   mode: GameMode;
   stageId: number;
   stageRoman: string;
+  /** clé de la table des textes */
   stageTitle: string;
-  stageSubtitle: string;
   totalStages: number;
   elapsedTime: number;
   parTime: number;
@@ -300,7 +306,7 @@ export interface HudSnapshot {
     peakHeat: number;
     statesExplored: number;
     witnessVerified: boolean;
-    reasons: string[];
+    reasons: Note[];
     attempts: number;
     generationMs: number;
     showHintPath: boolean;
@@ -319,7 +325,7 @@ export interface HudSnapshot {
     minSunTurns: number;
     difficultyScore: number;
     witnessVerified: boolean;
-    reasons: string[];
+    reasons: Note[];
   };
   architectStats?: {
     completed: number;
@@ -327,7 +333,11 @@ export interface HudSnapshot {
     byDifficulty: Record<'DUSK' | 'ECLIPSE' | 'OBSIDIAN', number>;
     recentSeeds: Array<{ seed: string; difficulty: 'DUSK' | 'ECLIPSE' | 'OBSIDIAN'; archetype: string; time: number }>;
   };
-  generationError?: string;
+  /** une cour est en construction */
+  generating: boolean;
+  generationError?: { key: 'error.oldSeed' | 'error.generation'; seed: string };
+  /** conseils à afficher maintenant, par identifiant */
+  hints: string[];
   save: SaveData;
 }
 

@@ -1,0 +1,305 @@
+/**
+ * Tous les textes du jeu, [anglais, français], dans une seule table. Un nombre se place avec {n}, {a} ou
+ * {b} ; « un|plusieurs » choisit selon {n}. `npm run test:texts` vérifie que rien ne manque.
+ */
+export type Lang = 'en' | 'fr';
+
+export const TEXTS = {
+  // --- Écran titre
+  'title.tagline': [
+    'An interactive 3D solar observatory. Sculpt shadows, align brass mirrors, trigger sun and shade gates — solo or two players on the same device.',
+    'Un observatoire solaire en 3D. Sculpte les ombres, oriente les miroirs de laiton, ouvre les portes d’ombre et de soleil, seul ou à deux sur le même appareil.',
+  ],
+  'mode.STANDARD': ['Standard', 'Classique'],
+  'mode.SOLAR_TIDE': ['Solar Tide', 'Marée solaire'],
+  'mode.COOP_2P': ['2P Coop', 'Coop à deux'],
+  'mode.VERSUS_2P': ['2P Duel', 'Duel à deux'],
+  'mode.STANDARD.desc': ['Rotate the sun freely across {n} handcrafted courtyards.', 'Tourne le soleil à ta guise dans {n} cours faites main.'],
+  'mode.SOLAR_TIDE.desc': ['The sun drifts steadily clockwise while you cross.', 'Le soleil avance tout seul pendant que tu traverses.'],
+  'mode.COOP_2P.desc': [
+    'P1 moves ({move} + Space + {mirror}) · P2 turns the sun (←/→ or {sun2}, Enter for mirrors).',
+    'J1 se déplace ({move}, Espace, {mirror}) · J2 tourne le soleil (←/→ ou {sun2}, Entrée pour les miroirs).',
+  ],
+  'mode.VERSUS_2P.desc': [
+    'P1 escapes through the gate · P2 hunts with the sun and Solar Flare (Enter).',
+    'J1 s’échappe par la porte · J2 le chasse avec le soleil et l’éruption (Entrée).',
+  ],
+  'title.play': ['Play', 'Jouer'],
+  'title.continue': ['Continue', 'Continuer'],
+  'title.start2p': ['Start 2P Match', 'Lancer la partie à deux'],
+  'title.architect': ['Infinite Architect', 'Architecte infini'],
+  'title.daily': ['Courtyard of the day', 'Cour du jour'],
+  'title.stages': ['Stages', 'Niveaux'],
+  'title.courtyards': ['{n} courtyards', '{n} cours'],
+  'title.offline': ['Runs entirely on your device', 'Tout se passe sur ton appareil'],
+  'title.crowns': ['{a}/{b} crowns', '{a}/{b} couronnes'],
+  'title.soundOn': ['Sound on', 'Son activé'],
+  'title.soundOff': ['Sound off', 'Son coupé'],
+  'lang.switch': ['Français', 'English'],
+  'lang.label': ['Passer le jeu en français', 'Switch the game to English'],
+
+  // --- Bandeau de jeu
+  'hud.courtyard': ['UMBRA 3D courtyard', 'Cour d’UMBRA en 3D'],
+  'hud.copySeed': ['Copy seed', 'Copier la graine'],
+  'hud.p1': ['P1', 'J1'],
+  'hud.p2': ['P2', 'J2'],
+  'hud.bestOf': ['Best of {n}', 'En {n} manches'],
+  'hud.chimes': ['Chimes', 'Carillons'],
+  'hud.plates': ['Plates', 'Dalles'],
+  'hud.turns': ['Turns', 'Crans'],
+  'hud.beam': ['Beam', 'Rayon'],
+  'hud.shaded': ['Shaded', 'À l’ombre'],
+  'hud.sunlit': ['Sunlit', 'Au soleil'],
+  'hud.recenter': ['Re-center camera (double-click)', 'Recentrer la caméra (double-clic)'],
+  'hud.camera': ['3D or top-down camera ({key})', 'Caméra en 3D ou vue de dessus ({key})'],
+  'hud.camera3d': ['3D', '3D'],
+  'hud.cameraTop': ['Top', 'Dessus'],
+  'hud.undo': ['Undo (Backspace or {key})', 'Annuler (Retour arrière ou {key})'],
+  'hud.mute': ['Mute ({key})', 'Couper le son ({key})'],
+  'hud.unmute': ['Unmute ({key})', 'Remettre le son ({key})'],
+  'hud.restart': ['Restart ({key})', 'Recommencer ({key})'],
+  'hud.new': ['New', 'Nouvelle'],
+  'hud.pause': ['Pause (Esc)', 'Pause (Échap)'],
+  'hud.resume': ['Resume (Esc)', 'Reprendre (Échap)'],
+
+  // --- Commandes du bas
+  'dock.sunLeft': ['Rotate sun counter-clockwise', 'Tourner le soleil vers la gauche'],
+  'dock.sunRight': ['Rotate sun clockwise', 'Tourner le soleil vers la droite'],
+  'dock.mirror': ['Rotate mirror ({key})', 'Tourner le miroir ({key})'],
+  'dock.solutionPrev': ['Previous step of the solution', 'Étape précédente de la solution'],
+  'dock.solutionNext': ['Next step of the solution', 'Étape suivante de la solution'],
+  'dock.solution': ['Solution {a}/{b}', 'Solution {a}/{b}'],
+  'dock.cloak': ['Cloak (Shift)', 'Voile (Maj)'],
+  'dock.cloakTime': ['Cloak {time}', 'Voile {time}'],
+  'dock.flare': ['Flare (Enter)', 'Éruption (Entrée)'],
+  'dock.flareTime': ['Flare {time}', 'Éruption {time}'],
+  'dock.p1duel': ['P1: {move} · Space · Shift Cloak', 'J1 : {move} · Espace · Maj pour le voile'],
+  'dock.p1coop': ['P1: {move} · Space · {mirror} Mirror', 'J1 : {move} · Espace · {mirror} pour le miroir'],
+  'dock.p2duel': ['P2: ←/→ or {sun2} · Drag sun · Enter Flare', 'J2 : ←/→ ou {sun2} · Soleil à la souris · Entrée pour l’éruption'],
+  'dock.p2coop': ['P2: ←/→ or {sun2} · Drag sun · Click or Enter Mirror', 'J2 : ←/→ ou {sun2} · Soleil à la souris · Clic ou Entrée pour un miroir'],
+  'dock.move': ['{move} or arrows', '{move} ou flèches'],
+  'dock.sun': ['Drag the sun or {left} {right}', 'Soleil à la souris ou {left} {right}'],
+  'dock.orbit': ['Right-drag to orbit', 'Clic droit pour pivoter'],
+  'dock.dash': ['Space to dash', 'Espace pour l’élan'],
+  'dock.undo': ['Backspace to undo', 'Retour arrière pour annuler'],
+  'dock.view': ['{key} for view', '{key} pour la vue'],
+  'dock.hide': ['Hide', 'Masquer'],
+  'dock.show': ['Show controls', 'Afficher les commandes'],
+  'touch.move': ['Move {dir}', 'Avancer {dir}'],
+  'touch.mirror': ['Mirror', 'Miroir'],
+  'touch.dash': ['Dash', 'Élan'],
+
+  // --- Architecte
+  'arch.intro': [
+    'Every courtyard is built from its seed. A solver finishes it before you enter, and proves that you cannot leave without turning the sun.',
+    'Chaque cour naît de sa graine. Un solveur la termine avant toi, et prouve qu’on ne peut pas en sortir sans tourner le soleil.',
+  ],
+  'arch.close': ['Close Infinite Architect', 'Fermer l’Architecte infini'],
+  'diff.DUSK': ['Dusk', 'Crépuscule'],
+  'diff.ECLIPSE': ['Eclipse', 'Éclipse'],
+  'diff.OBSIDIAN': ['Obsidian', 'Obsidienne'],
+  'diff.DUSK.desc': ['Small courts · 1 chime · one turn or more', 'Petites cours · 1 carillon · au moins un cran'],
+  'diff.ECLIPSE.desc': ['2 chimes · mirror beams · two turns or more', '2 carillons · rayons de miroirs · au moins deux crans'],
+  'diff.OBSIDIAN.desc': ['2–3 chimes · plinths · sentinels · turns are counted', '2 ou 3 carillons · socles · sentinelles · crans comptés'],
+  'arch.seedLabel': ['Seed (optional: leave blank for a new courtyard)', 'Graine (facultative : laisse vide pour une nouvelle cour)'],
+  'arch.build': ['Build', 'Construire'],
+  'arch.building': ['Building…', 'Construction…'],
+  'arch.daily': ['Courtyard of the day', 'Cour du jour'],
+  'arch.playDaily': ['Play it', 'La jouer'],
+  'arch.dailyRule': ['Same courtyard for everyone, changes at midnight in Paris.', 'La même cour pour tout le monde, renouvelée à minuit, heure de Paris.'],
+  'arch.completed': ['Completed', 'Terminées'],
+  'arch.bestScore': ['Best score', 'Meilleur score'],
+  'arch.recent': ['Recent:', 'Récentes :'],
+  'error.oldSeed': [
+    'The seed {seed} was made by another version of the generator: its courtyard no longer exists. Leave the field blank for a new one.',
+    'La graine {seed} vient d’une autre version du générateur : sa cour n’existe plus. Laisse le champ vide pour en avoir une nouvelle.',
+  ],
+  'error.generation': ['No courtyard could be proven solvable for this seed. Try another one.', 'Aucune cour prouvée faisable avec cette graine. Essaies-en une autre.'],
+  'reason.actions': ['{n} actions at least: {a} steps, {b} sun turns', '{n} actions au moins : {a} pas et {b} crans de soleil'],
+  'reason.switches': ['{n} changes between walking, turning and pushing', '{n} alternances entre marcher, tourner et pousser'],
+  'reason.heat': ['Heat reaches {n}% on the way', 'La chaleur monte à {n} % en route'],
+  'reason.cool': ['Little heat: the crossings stay in the shade', 'Peu de chaleur : le trajet reste à l’ombre'],
+  'reason.plinths': ['{n} plinth push|{n} plinth pushes', '{n} socle à pousser|{n} poussées de socle'],
+  'reason.mirrors': ['{n} mirror put out by a shadow|{n} mirrors put out by a shadow', '{n} miroir éteint par une ombre|{n} miroirs éteints par une ombre'],
+  'reason.sentinels': ['{n} sentinel frozen in the shade|{n} sentinels frozen in the shade', '{n} sentinelle figée à l’ombre|{n} sentinelles figées à l’ombre'],
+
+  // --- Choix du niveau
+  'stages.title': ['Courtyards', 'Les cours'],
+  'stages.intro': [
+    '{a} of {b} crowns earned. Courts VII to IX bring plates, double gates and mirror relays.',
+    '{a} couronnes sur {b}. Les cours VII à IX ajoutent les dalles, les doubles portes et les relais de miroirs.',
+  ],
+  'stages.close': ['Close', 'Fermer'],
+  'stages.crowns': ['{a} of 3 crowns', '{a} couronnes sur 3'],
+  'stages.par': ['Par {time}', 'Objectif {time}'],
+  'stages.budget': ['{n} turns allowed', '{n} crans permis'],
+  'stages.best': ['Best {time}', 'Record {time}'],
+  'stages.unlock': ['Unlock all courtyards', 'Ouvrir toutes les cours'],
+  'stages.relock': ['Restore normal unlocks', 'Revenir au déblocage normal'],
+
+  // --- Pause
+  'pause.title': ['Paused', 'Pause'],
+  'pause.camera': ['Camera view', 'Vue'],
+  'pause.oblique': ['3D', 'En 3D'],
+  'pause.top': ['Top-down', 'De dessus'],
+  'pause.sound': ['Sound', 'Son'],
+  'pause.soundOn': ['On', 'Activé'],
+  'pause.soundOff': ['Muted', 'Coupé'],
+  'pause.volume': ['Volume', 'Volume'],
+  'pause.motion': ['Reduced motion', 'Animations réduites'],
+  'pause.language': ['Language', 'Langue'],
+  'on': ['On', 'Oui'],
+  'off': ['Off', 'Non'],
+  'pause.solution': ['Show the solution', 'Montrer la solution'],
+  'pause.shown': ['Shown', 'Affichée'],
+  'pause.hidden': ['Hidden', 'Masquée'],
+  'pause.rating': ['Difficulty {a}/100 · {b} actions', 'Difficulté {a}/100 · {b} actions'],
+  'pause.format': ['Match format', 'Format du duel'],
+  'pause.duelScore': ['Duel score ({a}–{b})', 'Score du duel ({a}–{b})'],
+  'pause.reset': ['Reset', 'Remettre à zéro'],
+  'pause.resume': ['Resume', 'Reprendre'],
+  'pause.restart': ['Restart', 'Recommencer'],
+  'pause.stages': ['Stages', 'Niveaux'],
+  'pause.menu': ['Main menu', 'Menu principal'],
+
+  // --- Échec
+  'fail.matchP2': ['The Sun Keeper wins the match', 'Le Gardien du soleil gagne le duel'],
+  'fail.roundP2': ['The Sun Keeper wins the round', 'Le Gardien du soleil gagne la manche'],
+  'fail.sentinel': ['Intercepted', 'Intercepté'],
+  'fail.mirror': ['Scorched by a mirror', 'Brûlé par un miroir'],
+  'fail.sun': ['Overheated', 'Coup de chaleur'],
+  'fail.sentinel.tip': ['Turn the sun to sweep a shadow over the sentinel: it freezes in place.', 'Tourne le soleil pour glisser une ombre sur la sentinelle : elle se fige sur place.'],
+  'fail.mirror.tip': [
+    'Put the mirror in the shade, rotate it ({mirror}) if it turns, or block its beam with a bronze plinth.',
+    'Mets le miroir à l’ombre, tourne-le ({mirror}) s’il pivote, ou coupe son rayon avec un socle de bronze.',
+  ],
+  'fail.sun.tip': ['Cool down in the shadows and dash across the sunlit gaps.', 'Rafraîchis-toi à l’ombre et traverse les passages au soleil d’un élan.'],
+  'fail.retry': ['Try again', 'Réessayer'],
+  'fail.keys': ['Enter or {key} to restart right away', 'Entrée ou {key} pour recommencer aussitôt'],
+  'duel.score': ['Score: P1 {a} — P2 {b}', 'Score : J1 {a} — J2 {b}'],
+  'duel.newMatch': ['New match', 'Nouveau duel'],
+  'duel.nextRound': ['Next round', 'Manche suivante'],
+  'duel.rematch': ['Rematch', 'Revanche'],
+  'duel.nextCourt': ['Next courtyard', 'Cour suivante'],
+  'duel.matchP1': ['The Runner wins the match', 'Le Coureur gagne le duel'],
+  'duel.roundP1': ['The Runner wins the round', 'Le Coureur gagne la manche'],
+
+  // --- Réussite
+  'clear.architect': ['Courtyard solved', 'Cour résolue'],
+  'clear.victory': ['Eclipse complete', 'Éclipse accomplie'],
+  'clear.stage': ['Courtyard cleared', 'Cour franchie'],
+  'clear.newBest': ['New best time', 'Nouveau record'],
+  'clear.score': ['Challenge score', 'Score'],
+  'clear.time': ['Time', 'Temps'],
+  'clear.timePar': ['{time} (par {par})', '{time} (objectif {par})'],
+  'clear.rotation': ['Sun rotation', 'Rotation du soleil'],
+  'clear.stars': ['Stars', 'Étoiles'],
+  'clear.shortest': ['Solver’s route', 'Trajet du solveur'],
+  'clear.shortestValue': ['{a} actions · {b} turns', '{a} actions · {b} crans'],
+  'clear.next': ['Next courtyard', 'Cour suivante'],
+  'clear.replaySeed': ['Replay this one', 'Rejouer celle-ci'],
+  'clear.changeSeed': ['Change seed', 'Changer de graine'],
+  'clear.gate': ['Reached the Eclipse Gate', 'Porte de l’éclipse atteinte'],
+  'clear.earned': ['Earned', 'Gagné'],
+  'clear.missed': ['Missed', 'Manqué'],
+  'clear.replay': ['Replay', 'Rejouer'],
+  'clear.menu': ['Menu', 'Menu'],
+
+  // --- Les neuf cours
+  'level.1.title': ['First Meridian', 'Premier méridien'],
+  'level.1.subtitle': ['Turn the sun: its shadow opens the way', 'Tourne le soleil : son ombre ouvre le passage'],
+  'level.2.title': ['The Long Shadow', 'La longue ombre'],
+  'level.2.subtitle': ['Turn the sundial to bridge the open court', 'Tourne le cadran pour jeter un pont d’ombre'],
+  'level.3.title': ['Frozen Watch', 'La garde figée'],
+  'level.3.subtitle': ['Solar sentinels stop the moment a shadow touches them', 'Une sentinelle s’arrête dès qu’une ombre la touche'],
+  'level.4.title': ['The Sliding Plinth', 'Le socle glissant'],
+  'level.4.subtitle': ['Push bronze blocks to carry their shadow with you', 'Pousse les blocs de bronze pour emporter leur ombre'],
+  'level.5.title': ['Mirror Court', 'La cour aux miroirs'],
+  'level.5.subtitle': ['Put a mirror in the shade, or block its beam', 'Mets un miroir à l’ombre, ou coupe son rayon'],
+  'level.6.title': ['The Grand Orrery', 'Le grand planétaire'],
+  'level.6.subtitle': ['Sun, shadow, stone and mirrors, all at once', 'Soleil, ombre, pierre et miroirs, tout à la fois'],
+  'level.7.title': ['Twin Equinox', 'Équinoxes jumeaux'],
+  'level.7.subtitle': ['One plate wants sun, the other shade: they open the brass gates', 'Une dalle veut le soleil, l’autre l’ombre : elles ouvrent les portes de laiton'],
+  'level.8.title': ['Final Conjunction', 'Dernière conjonction'],
+  'level.8.subtitle': ['Solve the great mechanism with a limited number of turns', 'Résous le grand mécanisme avec un nombre de crans compté'],
+  'level.9.title': ['Prismatic Vault', 'La voûte prismatique'],
+  'level.9.subtitle': ['Chain two brass mirrors and hold both plates', 'Enchaîne deux miroirs de laiton et tiens les deux dalles'],
+  'hint.h-move.text': ['{move} or arrows', '{move} ou flèches'],
+  'hint.h-move.sub': ['Stay in the shade to keep cool', 'Reste à l’ombre pour ne pas chauffer'],
+  'hint.h-dash.text': ['Space to dash', 'Espace pour l’élan'],
+  'hint.h-dash.sub': ['Crosses a sunlit gap fast', 'Pour franchir vite un passage au soleil'],
+  'hint.h-sun.text': ['{right} to turn the sun, or drag it', '{right} pour tourner le soleil, ou à la souris'],
+  'hint.h-sun.sub': ['Lay a shadow on the round plate: the gate opens', 'Pose une ombre sur la dalle ronde : la barrière s’ouvre'],
+  'hint.h-rotate-bridge.text': ['Turn the sun', 'Tourne le soleil'],
+  'hint.h-rotate-bridge.sub': ['Drag the brass sun, or hold {left} or {right}', 'Fais glisser le soleil de laiton, ou tiens {left} ou {right}'],
+  'hint.h-freeze.text': ['Shade freezes sentinels', 'L’ombre fige les sentinelles'],
+  'hint.h-freeze.sub': ['Slide a pillar’s shadow over a guard to stop it', 'Glisse l’ombre d’un pilier sur une garde pour l’arrêter'],
+  'hint.h-push.text': ['Push the bronze plinths', 'Pousse les socles de bronze'],
+  'hint.h-push.sub': ['Walk into a block: its shadow moves with it', 'Marche contre un bloc : son ombre le suit'],
+  'hint.h-mirror.text': ['Shade the mirrors', 'Mets les miroirs à l’ombre'],
+  'hint.h-mirror.sub': ['A mirror in the shade no longer throws its beam', 'Un miroir à l’ombre n’envoie plus son rayon'],
+  'hint.h-plate.text': ['Sun and shade plates', 'Dalles de soleil et d’ombre'],
+  'hint.h-plate.sub': ['A gate stays open while its plate is satisfied', 'Une barrière reste ouverte tant que sa dalle est satisfaite'],
+  'hint.h-rot-mirror.text': ['{mirror} to rotate a mirror', '{mirror} pour tourner un miroir'],
+  'hint.h-rot-mirror.sub': ['Send its beam onto a sun plate', 'Envoie son rayon sur une dalle de soleil'],
+  'hint.h-relay.text': ['Mirror relay', 'Relais de miroirs'],
+  'hint.h-relay.sub': ['Aim the left mirror at the shaded one to chain the beam', 'Vise le miroir à l’ombre avec celui de gauche pour prolonger le rayon'],
+  'hint.h-dual.text': ['Double lock', 'Double verrou'],
+  'hint.h-dual.sub': ['Both plates must be satisfied together', 'Les deux dalles doivent être satisfaites ensemble'],
+
+  // --- Cours construites par l'architecte
+  'archetype.broken_colonnade': ['The Broken Colonnade', 'La colonnade brisée'],
+  'archetype.four_obelisks': ['The Four Obelisks', 'Les quatre obélisques'],
+  'archetype.sunken_atrium': ['The Sunken Atrium', 'L’atrium enfoui'],
+  'archetype.mirrored_gallery': ['The Mirrored Gallery', 'La galerie des miroirs'],
+  'archetype.turning_observatory': ['The Turning Observatory', 'L’observatoire tournant'],
+  'archetype.false_eclipse': ['The False Eclipse', 'La fausse éclipse'],
+  'archetype.equinox_vault': ['The Equinox Vault', 'La voûte de l’équinoxe'],
+  'court.broken_colonnade.0': ['Broken Colonnade', 'Colonnade brisée'],
+  'court.broken_colonnade.1': ['Split Portico', 'Portique fendu'],
+  'court.broken_colonnade.2': ['Silent Arcade', 'Arcade muette'],
+  'court.four_obelisks.0': ['Four Obelisks', 'Quatre obélisques'],
+  'court.four_obelisks.1': ['Meridian Quadrangle', 'Quadrilatère du méridien'],
+  'court.four_obelisks.2': ['Sunstone Court', 'Cour de l’héliolite'],
+  'court.sunken_atrium.0': ['Sunken Atrium', 'Atrium enfoui'],
+  'court.sunken_atrium.1': ['Cloister Basin', 'Bassin du cloître'],
+  'court.sunken_atrium.2': ['Inner Sanctuary', 'Sanctuaire intérieur'],
+  'court.mirrored_gallery.0': ['Mirrored Gallery', 'Galerie des miroirs'],
+  'court.mirrored_gallery.1': ['Heliostat Hall', 'Salle de l’héliostat'],
+  'court.mirrored_gallery.2': ['Amber Nave', 'Nef d’ambre'],
+  'court.turning_observatory.0': ['Turning Observatory', 'Observatoire tournant'],
+  'court.turning_observatory.1': ['Astrolabe Ring', 'Anneau de l’astrolabe'],
+  'court.turning_observatory.2': ['Solar Orrery', 'Planétaire solaire'],
+  'court.false_eclipse.0': ['False Eclipse', 'Fausse éclipse'],
+  'court.false_eclipse.1': ['Gnomon Keep', 'Donjon du gnomon'],
+  'court.false_eclipse.2': ['Penumbra Vault', 'Voûte de la pénombre'],
+  'court.equinox_vault.0': ['Equinox Vault', 'Voûte de l’équinoxe'],
+  'court.equinox_vault.1': ['Brass Threshold', 'Seuil de laiton'],
+  'court.equinox_vault.2': ['Solstice Lock', 'Verrou du solstice'],
+} as const satisfies Record<string, readonly [string, string]>;
+
+export type TextKey = keyof typeof TEXTS;
+export type TextValues = Record<string, string | number>;
+
+/** Le texte d'une clé. Une clé inconnue est rendue telle quelle (titre écrit par un joueur, par exemple). */
+export function text(lang: Lang, key: string, values: TextValues = {}): string {
+  const entry = (TEXTS as Record<string, readonly [string, string]>)[key];
+  if (!entry) return key;
+  let s = entry[lang === 'fr' ? 1 : 0];
+  if (s.includes('|')) {
+    const [one, many] = s.split('|');
+    const n = Number(values.n);
+    s = (lang === 'fr' ? n < 2 : n === 1) ? one : many;
+  }
+  return s.replace(/\{(\w+)\}/g, (whole, name: string) => (name in values ? String(values[name]) : whole));
+}
+
+export function preferredLang(languages: readonly string[] = typeof navigator === 'undefined' ? [] : navigator.languages): Lang {
+  const known = languages.map((l) => l.slice(0, 2).toLowerCase()).find((l) => l === 'fr' || l === 'en');
+  return known === 'fr' ? 'fr' : 'en';
+}
+
+/** Un temps, avec la virgule en français : « 12,4 s ». */
+export function seconds(lang: Lang, s: number, digits = 1): string {
+  return lang === 'fr' ? `${s.toFixed(digits).replace('.', ',')} s` : `${s.toFixed(digits)}s`;
+}

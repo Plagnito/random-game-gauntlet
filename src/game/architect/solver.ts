@@ -8,7 +8,7 @@ import {
   hasLineOfSight,
   SOLAR_RULES,
 } from '../geometry';
-import { LevelDef, MirrorState, RectObstacle, SentinelDef, Vec2, WORLD } from '../types';
+import { LevelDef, MirrorState, Note, RectObstacle, SentinelDef, Vec2, WORLD } from '../types';
 import {
   DifficultyFamily,
   DifficultyReport,
@@ -953,25 +953,15 @@ export function assessDifficulty(level: LevelDef, witness: SolutionWitness): Dif
     rating = 'OBSIDIAN';
   }
 
-  const reasons: string[] = [];
-  reasons.push(`${witness.totalSteps} minimum actions (${witness.moveSteps} moves, ${witness.sunRotations} sun turns)`);
-  if (witness.strategySwitches >= 2) {
-    reasons.push(`${witness.strategySwitches} mode switches between walking, turning, and pushing`);
-  }
-  if (witness.peakHeat > 0.15) {
-    reasons.push(`Peak solar heat reaches ${Math.round(witness.peakHeat * 100)}% along optimal path`);
-  } else {
-    reasons.push('Low thermal pressure — safe shaded crossings available');
-  }
-  if (witness.plinthPushes > 0) {
-    reasons.push(`Uses ${witness.plinthPushes} bronze plinth slide${witness.plinthPushes > 1 ? 's' : ''}`);
-  }
-  if (witness.mirrorsExtinguished > 0) {
-    reasons.push(`Extinguishes ${witness.mirrorsExtinguished} mirror beam${witness.mirrorsExtinguished > 1 ? 's' : ''} with shadow`);
-  }
-  if (witness.sentinelsFrozen > 0) {
-    reasons.push(`Freezes ${witness.sentinelsFrozen} watch sentinel${witness.sentinelsFrozen > 1 ? 's' : ''} in shade`);
-  }
+  const reasons: Note[] = [
+    { key: 'reason.actions', n: witness.totalSteps, a: witness.moveSteps, b: witness.sunRotations },
+  ];
+  if (witness.strategySwitches >= 2) reasons.push({ key: 'reason.switches', n: witness.strategySwitches });
+  if (witness.peakHeat > 0.15) reasons.push({ key: 'reason.heat', n: Math.round(witness.peakHeat * 100) });
+  else reasons.push({ key: 'reason.cool' });
+  if (witness.plinthPushes > 0) reasons.push({ key: 'reason.plinths', n: witness.plinthPushes });
+  if (witness.mirrorsExtinguished > 0) reasons.push({ key: 'reason.mirrors', n: witness.mirrorsExtinguished });
+  if (witness.sentinelsFrozen > 0) reasons.push({ key: 'reason.sentinels', n: witness.sentinelsFrozen });
 
   return {
     rating,
