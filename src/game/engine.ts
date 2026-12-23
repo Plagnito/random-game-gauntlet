@@ -4,6 +4,7 @@ import {
   DifficultyFamily,
   GeneratedCourtyard,
   getDailySeed,
+  parisDay,
   SeedVersionError,
 } from './architect';
 import { requestCourtyard } from './architect/request';
@@ -70,6 +71,7 @@ export class UmbraEngine {
   private showHintPath = false;
   private generationError?: HudSnapshot['generationError'];
   private generating = false;
+  private dailyDay = '';
   private generation = 0;
   private disposed = false;
   private architectStats = {
@@ -230,8 +232,9 @@ export class UmbraEngine {
   }
 
   /** La cour du jour : même graine et même difficulté pour tout le monde. */
-  public startDaily(): Promise<boolean> {
-    return this.startArchitect(DAILY_DIFFICULTY, getDailySeed());
+  public startDaily(day = parisDay()): Promise<boolean> {
+    this.dailyDay = day;
+    return this.startArchitect(DAILY_DIFFICULTY, getDailySeed(day));
   }
 
   public setArchitectDifficulty(diff: DifficultyFamily): void {
@@ -1343,6 +1346,10 @@ export class UmbraEngine {
         recentSeeds: this.architectStats.recentSeeds.slice(),
       },
       quality: { choice: this.save.quality, tier: this.renderer.getTier() },
+      run: {
+        id: this.levelGenCounter,
+        daily: this.mode === 'ARCHITECT' && this.dailyDay && this.architectResult?.seed === getDailySeed(this.dailyDay) && this.architectResult.difficulty === DAILY_DIFFICULTY ? this.dailyDay : null,
+      },
       generating: this.generating,
       generationError: this.generationError,
       hints: this.phase === 'PLAYING' ? this.activeHints() : [],

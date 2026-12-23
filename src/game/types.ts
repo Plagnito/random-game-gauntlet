@@ -336,6 +336,8 @@ export interface HudSnapshot {
   };
   /** choix du joueur, et niveau utilisé en ce moment (2 : tout, 0 : le plus léger) */
   quality: { choice: 'auto' | 'high' | 'low'; tier: 0 | 1 | 2 };
+  /** la partie en cours : son numéro change à chaque départ ; `daily` : le jour, si c'est la cour du jour */
+  run: { id: number; daily: string | null };
   /** une cour est en construction */
   generating: boolean;
   generationError?: { key: 'error.oldSeed' | 'error.generation'; seed: string };

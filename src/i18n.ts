@@ -123,6 +123,22 @@ export const TEXTS = {
   'reason.mirrors': ['{n} mirror put out by a shadow|{n} mirrors put out by a shadow', '{n} miroir éteint par une ombre|{n} miroirs éteints par une ombre'],
   'reason.sentinels': ['{n} sentinel frozen in the shade|{n} sentinels frozen in the shade', '{n} sentinelle figée à l’ombre|{n} sentinelles figées à l’ombre'],
 
+  // --- Classement du jour (version hébergée)
+  'board.title': ['Today’s ranking', 'Classement du jour'],
+  'board.open': ['Ranking', 'Classement'],
+  'board.rule': ['One best time per player. The server replays every run.', 'Un seul meilleur temps par joueur. Le serveur rejoue chaque partie.'],
+  'board.empty': ['Nobody has finished today’s courtyard yet.', 'Personne n’a encore fini la cour du jour.'],
+  'board.signIn': ['Sign in with Atlas to be ranked', 'Se connecter avec Atlas pour être classé'],
+  'board.play': ['Play today’s courtyard', 'Jouer la cour du jour'],
+  'board.unavailable': ['The ranking cannot be reached.', 'Le classement est injoignable.'],
+  'board.notSaved': ['Not signed in: this time is not ranked.', 'Sans compte : ce temps n’est pas classé.'],
+  'board.sending': ['Checking your run…', 'Vérification de ta partie…'],
+  'board.saved': ['{time}: you are number {n}', '{time} : tu es numéro {n}'],
+  'board.kept': ['{time}. Your best time stays, number {n}', '{time}. Ton meilleur temps reste, numéro {n}'],
+  'board.late': ['This run was opened too long ago to be ranked.', 'Cette partie a été ouverte il y a trop longtemps pour être classée.'],
+  'board.refused': ['The server could not confirm this run.', 'Le serveur n’a pas pu confirmer cette partie.'],
+  'board.failed': ['Your time could not be sent.', 'Ton temps n’a pas pu être envoyé.'],
+
   // --- Choix du niveau
   'stages.title': ['Courtyards', 'Les cours'],
   'stages.intro': [

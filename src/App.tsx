@@ -19,6 +19,7 @@ import {
   Shield,
   Sparkles,
   Star,
+  Trophy,
   Undo2,
   Users,
   Volume2,
@@ -27,6 +28,7 @@ import {
 } from 'lucide-react';
 import { DAILY_DIFFICULTY, DifficultyFamily, getDailySeed } from './game/architect';
 import { UmbraEngine } from './game/engine';
+import { BoardList, BoardPanel, SentLine, useDailyBoard } from './hosted/Board';
 import { LEVELS } from './game/levels';
 import { getStageRecord, totalStarsEarned } from './game/storage';
 import { GameMode, HudSnapshot } from './game/types';
@@ -57,6 +59,7 @@ export default function App() {
   const [architectDiff, setArchitectDiff] = useState<DifficultyFamily>('DUSK');
   const [seedInput, setSeedInput] = useState('');
   const [copiedSeed, setCopiedSeed] = useState(false);
+  const [showBoard, setShowBoard] = useState(false);
   const [unlockAllPreview, setUnlockAllPreview] = useState(false);
 
   useEffect(() => {
@@ -76,7 +79,7 @@ export default function App() {
     });
     engineRef.current = engine;
     // Prise pour les mesures : `vite build --mode banc` seulement, absente de la version publiée.
-    if (import.meta.env.MODE === 'banc') (window as unknown as { __umbra: UmbraEngine }).__umbra = engine;
+    if (import.meta.env.MODE.endsWith('banc')) (window as unknown as { __umbra: UmbraEngine }).__umbra = engine;
     return () => {
       engine.dispose();
       engineRef.current = null;
@@ -96,8 +99,13 @@ export default function App() {
     }
   };
 
+  // `__HOSTED__` ne change jamais dans une version donnée : l'ordre des hooks est stable.
+  const daily = __HOSTED__ ? useDailyBoard(engineRef.current, hud) : null;
+
   const handleLaunchDaily = async () => {
-    if (await engineRef.current?.startDaily()) {
+    // Le jour est celui du serveur quand il répond : l'horloge de l'appareil peut être fausse.
+    setShowBoard(false);
+    if (await engineRef.current?.startDaily(daily?.board?.day)) {
       setShowArchitect(false);
       setShowStages(false);
     } else {
@@ -105,7 +113,7 @@ export default function App() {
     }
   };
 
-  const dailySeed = getDailySeed();
+  const dailySeed = getDailySeed(daily?.board?.day);
 
   const handleCopySeed = (seed: string) => {
     try {
@@ -661,6 +669,19 @@ export default function App() {
                 <Calendar className="h-4 w-4" />
                 {hud.generating && !showArchitect ? t('arch.building') : t('title.daily')}
               </button>
+              {__HOSTED__ && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    daily?.refresh();
+                    setShowBoard(true);
+                  }}
+                  className="flex h-11 items-center gap-2 whitespace-nowrap rounded-md border border-[#C89A47]/42 bg-[#121C27]/92 px-5 text-sm font-medium text-[#EBDDC0] transition-colors hover:bg-[#1E2D3E]"
+                >
+                  <Trophy className="h-4 w-4 text-[#E7B962]" />
+                  {t('board.open')}
+                </button>
+              )}
               <button
                 type="button"
                 onClick={() => setShowStages(true)}
@@ -830,6 +851,10 @@ export default function App() {
             )}
           </div>
         </div>
+      )}
+
+      {__HOSTED__ && showBoard && daily && (
+        <BoardPanel board={daily.board} lang={lang} t={t} onClose={() => setShowBoard(false)} onPlay={() => void handleLaunchDaily()} />
       )}
 
       {/* STAGE SELECTOR */}
@@ -1205,6 +1230,12 @@ export default function App() {
                 </span>
               </div>
             </div>
+            {__HOSTED__ && hud.run.daily && daily?.board && (
+              <div className="mt-4 space-y-2">
+                <SentLine sent={daily.sent} signedIn={daily.board.signedIn} lang={lang} t={t} />
+                <BoardList board={daily.board} lang={lang} t={t} />
+              </div>
+            )}
 
             <div className="mt-6 flex flex-wrap items-center justify-center gap-2.5">
               <button

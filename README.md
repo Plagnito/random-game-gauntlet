@@ -70,3 +70,7 @@ The game logic lives in `src/game/sim.ts` and advances by fixed steps of 1/120 s
 `src/game/renderer3d.ts` draws the state given by the engine; `src/game/renderFx.ts` holds the beams, the contact shadows, the anti-aliased scene pass and the quality governor. The shadows on the floor are the game's own polygons, drawn once per pixel with a stencil: the floor does not receive the shadow map, so what looks shaded is shaded. The crisp edge of a beam is the limit of its danger zone. Graphics have three settings (automatic, high, light) in the pause menu.
 
 `vite build --mode banc` exposes the engine as `window.__umbra` for measurements; the normal build does not.
+
+### Hosted version
+
+`node tools/deployer.mjs --atlas <Atlas checkout>` builds the version served at plagnito.com/umbra, with a daily ranking. The browser sends the inputs of the run, never a time; the server replays them with `src/game/sim.ts` (bundled from `src/server/worker.ts`) and keeps the time it finds. The ranking lives in `src/hosted/` and is compiled out of the standalone build, which makes no network request and stores nothing.
